@@ -36,25 +36,25 @@ if (WG_SOURCES)
     pkg_check_modules(LIBINPUT QUIET libinput)
     pkg_check_modules(LIBUDEV QUIET libudev)
     if (NOT WAYLAND_CLIENT_FOUND OR NOT LIBINPUT_FOUND OR NOT LIBUDEV_FOUND)
-        message(FATAL_ERROR "Detected .wg WinAPI sources but could not find wayland-client, libinput, and libudev via pkg-config. Install Wayland + input development packages and retry.")
+        message(WARNING "Detected .wg WinAPI sources, but wayland-client/libinput/libudev are unavailable. Skipping libwinapi.so build and continuing with loader-only build.")
+    else()
+        add_library(winapi SHARED ${WG_SOURCES} ${WG_PROTOCOL_SOURCES})
+        set_target_properties(winapi PROPERTIES
+            OUTPUT_NAME winapi
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
+        )
+        target_include_directories(winapi PRIVATE
+            ${CMAKE_SOURCE_DIR}/.wg
+            ${CMAKE_SOURCE_DIR}/.wg/tmp
+            ${WAYLAND_CLIENT_INCLUDE_DIRS}
+            ${LIBINPUT_INCLUDE_DIRS}
+            ${LIBUDEV_INCLUDE_DIRS}
+        )
+        target_link_libraries(winapi PRIVATE ${WAYLAND_CLIENT_LIBRARIES} ${LIBINPUT_LIBRARIES} ${LIBUDEV_LIBRARIES} pthread)
+        target_compile_options(winapi PRIVATE ${WAYLAND_CLIENT_CFLAGS_OTHER} ${LIBINPUT_CFLAGS_OTHER} ${LIBUDEV_CFLAGS_OTHER})
+        if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(winapi PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter -Wno-sign-compare)
+        endif()
+        message(STATUS "Detected .wg WinAPI sources; will build libwinapi.so")
     endif()
-
-    add_library(winapi SHARED ${WG_SOURCES} ${WG_PROTOCOL_SOURCES})
-    set_target_properties(winapi PROPERTIES
-        OUTPUT_NAME winapi
-        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
-    )
-    target_include_directories(winapi PRIVATE
-        ${CMAKE_SOURCE_DIR}/.wg
-        ${CMAKE_SOURCE_DIR}/.wg/tmp
-        ${WAYLAND_CLIENT_INCLUDE_DIRS}
-        ${LIBINPUT_INCLUDE_DIRS}
-        ${LIBUDEV_INCLUDE_DIRS}
-    )
-    target_link_libraries(winapi PRIVATE ${WAYLAND_CLIENT_LIBRARIES} ${LIBINPUT_LIBRARIES} ${LIBUDEV_LIBRARIES} pthread)
-    target_compile_options(winapi PRIVATE ${WAYLAND_CLIENT_CFLAGS_OTHER} ${LIBINPUT_CFLAGS_OTHER} ${LIBUDEV_CFLAGS_OTHER})
-    if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(winapi PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter -Wno-sign-compare)
-    endif()
-    message(STATUS "Detected .wg WinAPI sources; will build libwinapi.so")
 endif()

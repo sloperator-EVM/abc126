@@ -61,26 +61,26 @@ if compgen -G "${WG_DIR}/*.c" >/dev/null; then
   require_tool pkg-config
 
   if ! pkg-config --exists wayland-client libinput libudev; then
-    log "wayland-client, libinput, and libudev development files are required to build libwinapi.so"
-    log "install packages providing wayland-client.pc, libinput.pc, and libudev.pc and rerun"
-    exit 1
+    log "wayland-client, libinput, and libudev development files are unavailable; skipping libwinapi.so build"
+    log "install packages providing wayland-client.pc, libinput.pc, and libudev.pc to enable WinAPI shim build"
   fi
-
-  log "building lib/libwinapi.so from .wg sources"
-  WG_CFLAGS="$(pkg-config --cflags wayland-client libinput libudev)"
-  WG_LIBS="$(pkg-config --libs wayland-client libinput libudev)"
-  "${CC_BIN}" -shared -fPIC -Wno-unused-parameter -Wno-sign-compare \
-    -I"${WG_DIR}" -I"${WG_TMP_DIR}" \
-    ${WG_CFLAGS} \
-    "${WG_DIR}"/*.c \
-    "${WG_TMP_DIR}/single-pixel-buffer-v1.c" \
-    "${WG_TMP_DIR}/viewporter.c" \
-    "${WG_TMP_DIR}/wlr-layer-shell-unstable-v1.c" \
-    "${WG_TMP_DIR}/wlr-virtual-pointer-unstable-v1.c" \
-    "${WG_TMP_DIR}/xdg-shell.c" \
-    ${WG_LIBS} -pthread \
-    -o "${LIB_DIR}/libwinapi.so"
-  log "built ${LIB_DIR}/libwinapi.so"
+  if pkg-config --exists wayland-client libinput libudev; then
+    log "building lib/libwinapi.so from .wg sources"
+    WG_CFLAGS="$(pkg-config --cflags wayland-client libinput libudev)"
+    WG_LIBS="$(pkg-config --libs wayland-client libinput libudev)"
+    "${CC_BIN}" -shared -fPIC -Wno-unused-parameter -Wno-sign-compare \
+      -I"${WG_DIR}" -I"${WG_TMP_DIR}" \
+      ${WG_CFLAGS} \
+      "${WG_DIR}"/*.c \
+      "${WG_TMP_DIR}/single-pixel-buffer-v1.c" \
+      "${WG_TMP_DIR}/viewporter.c" \
+      "${WG_TMP_DIR}/wlr-layer-shell-unstable-v1.c" \
+      "${WG_TMP_DIR}/wlr-virtual-pointer-unstable-v1.c" \
+      "${WG_TMP_DIR}/xdg-shell.c" \
+      ${WG_LIBS} -pthread \
+      -o "${LIB_DIR}/libwinapi.so"
+    log "built ${LIB_DIR}/libwinapi.so"
+  fi
 
 elif [[ -f "${BUILD_DIR}/lib/libwinapi.so" ]]; then
   log "copying CMake-built libwinapi.so from build/lib"
