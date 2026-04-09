@@ -130,9 +130,9 @@ static int WINRUN_MS_ABI builtin_getchar(void) { return getchar(); }
 static int WINRUN_MS_ABI builtin_puts(const char *s) { return puts(s); }
 static void WINRUN_MS_ABI builtin__lock(int locknum) { (void)locknum; }
 static void WINRUN_MS_ABI builtin__unlock(int locknum) { (void)locknum; }
-static void (*WINRUN_MS_ABI builtin__onexit(void (*fn)(void)))(void) {
+static void *WINRUN_MS_ABI builtin__onexit(void *fn) {
     if (fn) {
-        atexit(fn);
+        atexit((void (*)(void))fn);
     }
     return fn;
 }
