@@ -34,9 +34,7 @@ int initialize_tls(const pe_image *image, mapped_image *mapped) {
 
     if (image->is_pe64) {
         pe_tls_directory64 *tls = mapped_rva_to_ptr(mapped, dir.virtual_address, sizeof(*tls));
-        if (!tls) {
-            return -EINVAL;
-        }
+        if (!tls) return -EINVAL;
 
         if (tls->address_of_callbacks == 0) {
             return 0;
@@ -44,9 +42,7 @@ int initialize_tls(const pe_image *image, mapped_image *mapped) {
 
         for (size_t i = 0;; ++i) {
             tls_callback_t *slot = va_to_ptr(mapped, tls->address_of_callbacks + i * sizeof(uint64_t), sizeof(uint64_t));
-            if (!slot) {
-                return -EINVAL;
-            }
+            if (!slot) return -EINVAL;
             if (*slot == NULL) {
                 break;
             }
@@ -54,9 +50,7 @@ int initialize_tls(const pe_image *image, mapped_image *mapped) {
         }
     } else {
         pe_tls_directory32 *tls = mapped_rva_to_ptr(mapped, dir.virtual_address, sizeof(*tls));
-        if (!tls) {
-            return -EINVAL;
-        }
+        if (!tls) return -EINVAL;
 
         if (tls->address_of_callbacks == 0) {
             return 0;
@@ -64,9 +58,7 @@ int initialize_tls(const pe_image *image, mapped_image *mapped) {
 
         for (size_t i = 0;; ++i) {
             tls_callback_t *slot = va_to_ptr(mapped, (uint64_t)tls->address_of_callbacks + i * sizeof(uint32_t), sizeof(uint32_t));
-            if (!slot) {
-                return -EINVAL;
-            }
+            if (!slot) return -EINVAL;
             if (*slot == NULL) {
                 break;
             }
@@ -80,11 +72,6 @@ int initialize_tls(const pe_image *image, mapped_image *mapped) {
 int execute_entry_point(const pe_image *image, mapped_image *mapped, int argc, char **argv) {
     (void)argc;
     (void)argv;
-
-    if (image->address_of_entry_point >= mapped->size) {
-        return -EINVAL;
-    }
-
     uint8_t *entry = mapped->base + image->address_of_entry_point;
     int (WINRUN_MS_ABI *entry_fn)(void) = (int (WINRUN_MS_ABI *)(void))(uintptr_t)entry;
 
