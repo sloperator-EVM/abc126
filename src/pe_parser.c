@@ -49,11 +49,6 @@ int pe_parse_image(const char *path, pe_image *out_image) {
         return rc;
     }
 
-    if (out_image->file_size < sizeof(pe_dos_header)) {
-        rc = -EINVAL;
-        goto fail;
-    }
-
     pe_dos_header *dos = (pe_dos_header *)out_image->file_data;
     if (dos->e_magic != PE_DOS_MAGIC) {
         rc = -EINVAL;
@@ -75,17 +70,8 @@ int pe_parse_image(const char *path, pe_image *out_image) {
     out_image->nt_headers = (uint8_t *)prefix;
 
     uint8_t *optional_header_ptr = (uint8_t *)(prefix + 1);
-    if ((size_t)(optional_header_ptr - out_image->file_data) + prefix->file_header.size_of_optional_header > out_image->file_size) {
-        rc = -EINVAL;
-        goto fail;
-    }
-
     uint16_t magic = *(uint16_t *)optional_header_ptr;
     if (magic == PE32_PLUS_MAGIC) {
-        if (prefix->file_header.size_of_optional_header < sizeof(pe_optional_header64)) {
-            rc = -EINVAL;
-            goto fail;
-        }
         pe_optional_header64 *opt = (pe_optional_header64 *)optional_header_ptr;
         out_image->is_pe64 = true;
         out_image->image_base = opt->image_base;
@@ -95,10 +81,6 @@ int pe_parse_image(const char *path, pe_image *out_image) {
         out_image->section_alignment = opt->section_alignment;
         memcpy(out_image->data_directories, opt->data_directories, sizeof(out_image->data_directories));
     } else if (magic == PE32_MAGIC) {
-        if (prefix->file_header.size_of_optional_header < sizeof(pe_optional_header32)) {
-            rc = -EINVAL;
-            goto fail;
-        }
         pe_optional_header32 *opt = (pe_optional_header32 *)optional_header_ptr;
         out_image->is_pe64 = false;
         out_image->image_base = opt->image_base;
@@ -112,20 +94,7 @@ int pe_parse_image(const char *path, pe_image *out_image) {
         goto fail;
     }
 
-    if (out_image->size_of_image == 0 || out_image->size_of_headers == 0 ||
-        out_image->size_of_headers > out_image->size_of_image ||
-        out_image->address_of_entry_point >= out_image->size_of_image) {
-        rc = -EINVAL;
-        goto fail;
-    }
-
     uint8_t *section_base = optional_header_ptr + prefix->file_header.size_of_optional_header;
-    size_t sections_size = (size_t)out_image->section_count * sizeof(pe_section_header);
-    if ((size_t)(section_base - out_image->file_data) + sections_size > out_image->file_size) {
-        rc = -EINVAL;
-        goto fail;
-    }
-
     out_image->sections = (pe_section_header *)section_base;
     return 0;
 

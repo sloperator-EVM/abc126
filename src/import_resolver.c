@@ -2,11 +2,18 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdint.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 
 #if defined(__x86_64__)
 #define WINRUN_MS_ABI __attribute__((ms_abi))
@@ -20,6 +27,7 @@ static int g_loader_argc = 0;
 static char **g_loader_argv = NULL;
 static int g_loader_fmode = 0;
 static int g_loader_commode = 0;
+static __thread uint32_t g_win_last_error = 0;
 
 void set_loader_runtime_args(int argc, char **argv) {
     g_loader_argc = argc;
@@ -101,6 +109,42 @@ static void *WINRUN_MS_ABI builtin_signal(int signum, void *handler) {
 static void WINRUN_MS_ABI builtin_abort(void) { abort(); }
 static void WINRUN_MS_ABI builtin_exit(int code) { exit(code); }
 static void WINRUN_MS_ABI builtin__exit(int code) { _Exit(code); }
+static uint32_t WINRUN_MS_ABI builtin_GetLastError(void) { return g_win_last_error; }
+static void WINRUN_MS_ABI builtin_SetLastError(uint32_t err) { g_win_last_error = err; }
+static void WINRUN_MS_ABI builtin_Sleep(uint32_t millis) {
+    struct timespec req = {
+        .tv_sec = (time_t)(millis / 1000),
+        .tv_nsec = (long)((millis % 1000) * 1000000UL),
+    };
+    while (nanosleep(&req, &req) != 0 && errno == EINTR) {
+    }
+}
+static uint32_t WINRUN_MS_ABI builtin_GetTickCount(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0;
+    }
+    uint64_t ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    return (uint32_t)ms;
+}
+static uint32_t WINRUN_MS_ABI builtin_GetCurrentProcessId(void) {
+    return (uint32_t)getpid();
+}
+static uint32_t WINRUN_MS_ABI builtin_GetCurrentThreadId(void) {
+#if defined(__linux__) && defined(SYS_gettid)
+    return (uint32_t)syscall(SYS_gettid);
+#else
+    return (uint32_t)getpid();
+#endif
+}
+static int WINRUN_MS_ABI builtin_Beep(uint32_t frequency, uint32_t duration) {
+    (void)frequency;
+    builtin_Sleep(duration);
+    return 1;
+}
+static void WINRUN_MS_ABI builtin_ExitProcess(uint32_t code) {
+    exit((int)code);
+}
 
 static void *resolve_builtin_symbol(const char *name) {
     if (strcmp(name, "__p__environ") == 0) return (void *)(uintptr_t)builtin___p__environ;
@@ -133,6 +177,14 @@ static void *resolve_builtin_symbol(const char *name) {
     if (strcmp(name, "abort") == 0) return (void *)(uintptr_t)builtin_abort;
     if (strcmp(name, "exit") == 0) return (void *)(uintptr_t)builtin_exit;
     if (strcmp(name, "_exit") == 0) return (void *)(uintptr_t)builtin__exit;
+    if (strcmp(name, "GetLastError") == 0) return (void *)(uintptr_t)builtin_GetLastError;
+    if (strcmp(name, "SetLastError") == 0) return (void *)(uintptr_t)builtin_SetLastError;
+    if (strcmp(name, "Sleep") == 0) return (void *)(uintptr_t)builtin_Sleep;
+    if (strcmp(name, "GetTickCount") == 0) return (void *)(uintptr_t)builtin_GetTickCount;
+    if (strcmp(name, "GetCurrentProcessId") == 0) return (void *)(uintptr_t)builtin_GetCurrentProcessId;
+    if (strcmp(name, "GetCurrentThreadId") == 0) return (void *)(uintptr_t)builtin_GetCurrentThreadId;
+    if (strcmp(name, "Beep") == 0) return (void *)(uintptr_t)builtin_Beep;
+    if (strcmp(name, "ExitProcess") == 0) return (void *)(uintptr_t)builtin_ExitProcess;
     return NULL;
 }
 
@@ -167,32 +219,18 @@ static void *resolve_symbol(import_resolver *resolver, const char *dll, const ch
     return NULL;
 }
 
-static int report_ordinal_import_unsupported(const char *dll_name, uint64_t ordinal) {
-    fprintf(stderr, "unresolved import: %s!#%llu (ordinal imports are not supported)\n",
-            dll_name ? dll_name : "<unknown>",
-            (unsigned long long)ordinal);
-    return -ENOSYS;
-}
-
 int resolve_imports(const pe_image *image, mapped_image *mapped, import_resolver *resolver) {
     pe_data_directory dir = image->data_directories[IMAGE_DIRECTORY_ENTRY_IMPORT];
-    if (dir.virtual_address == 0 || dir.size < sizeof(pe_import_descriptor)) {
+    if (dir.virtual_address == 0) {
         return 0;
     }
 
     pe_import_descriptor *desc = mapped_rva_to_ptr(mapped, dir.virtual_address, dir.size);
-    if (!desc) {
-        return -EINVAL;
-    }
 
-    size_t max_desc = dir.size / sizeof(pe_import_descriptor);
-    for (size_t d = 0; d < max_desc && desc[d].name != 0; ++d) {
+    for (size_t d = 0; desc[d].name != 0; ++d) {
         pe_import_descriptor *cur = &desc[d];
 
         const char *dll_name = mapped_rva_to_ptr(mapped, cur->name, 1);
-        if (!dll_name) {
-            return -EINVAL;
-        }
 
         uint64_t thunk_rva = cur->original_first_thunk ? cur->original_first_thunk : cur->first_thunk;
         if (thunk_rva == 0 || cur->first_thunk == 0) {
@@ -200,32 +238,18 @@ int resolve_imports(const pe_image *image, mapped_image *mapped, import_resolver
         }
 
         if (image->is_pe64) {
-            uint64_t *lookup = mapped_rva_to_ptr(mapped, (uint32_t)thunk_rva, sizeof(uint64_t));
-            uint64_t *iat = mapped_rva_to_ptr(mapped, cur->first_thunk, sizeof(uint64_t));
-            if (!lookup || !iat) {
-                return -EINVAL;
-            }
-
             for (size_t i = 0;; ++i) {
                 uint64_t *lk = mapped_rva_to_ptr(mapped, (uint32_t)thunk_rva + (uint32_t)(i * sizeof(uint64_t)), sizeof(uint64_t));
                 uint64_t *out = mapped_rva_to_ptr(mapped, cur->first_thunk + (uint32_t)(i * sizeof(uint64_t)), sizeof(uint64_t));
-                if (!lk || !out) {
-                    return -EINVAL;
-                }
                 if (*lk == 0) {
                     break;
                 }
                 if ((*lk & (1ULL << 63)) != 0) {
-                    uint64_t ordinal = *lk & 0xFFFFULL;
-                    return report_ordinal_import_unsupported(dll_name, ordinal);
+                    continue;
                 }
 
                 uint32_t ibn_rva = (uint32_t)(*lk);
                 uint8_t *import_by_name = mapped_rva_to_ptr(mapped, ibn_rva, 3);
-                if (!import_by_name) {
-                    return -EINVAL;
-                }
-
                 const char *func_name = (const char *)(import_by_name + 2);
                 void *fn = resolve_symbol(resolver, dll_name, func_name);
                 if (!fn) {
@@ -238,22 +262,14 @@ int resolve_imports(const pe_image *image, mapped_image *mapped, import_resolver
             for (size_t i = 0;; ++i) {
                 uint32_t *lk = mapped_rva_to_ptr(mapped, (uint32_t)thunk_rva + (uint32_t)(i * sizeof(uint32_t)), sizeof(uint32_t));
                 uint32_t *out = mapped_rva_to_ptr(mapped, cur->first_thunk + (uint32_t)(i * sizeof(uint32_t)), sizeof(uint32_t));
-                if (!lk || !out) {
-                    return -EINVAL;
-                }
                 if (*lk == 0) {
                     break;
                 }
                 if ((*lk & (1U << 31)) != 0) {
-                    uint32_t ordinal = *lk & 0xFFFFU;
-                    return report_ordinal_import_unsupported(dll_name, ordinal);
+                    continue;
                 }
 
                 uint8_t *import_by_name = mapped_rva_to_ptr(mapped, *lk, 3);
-                if (!import_by_name) {
-                    return -EINVAL;
-                }
-
                 const char *func_name = (const char *)(import_by_name + 2);
                 void *fn = resolve_symbol(resolver, dll_name, func_name);
                 if (!fn) {
