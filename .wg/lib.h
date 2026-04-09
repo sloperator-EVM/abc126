@@ -12,6 +12,12 @@
 #include "keyboard.h"
 #include "getKeyState.h"
 
+#if defined(__x86_64__)
+#define WG_API __attribute__((ms_abi))
+#else
+#define WG_API
+#endif
+
 bool is_initilized = false;
 static __thread DWORD g_last_error = 0;
 static pthread_mutex_t g_tls_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -28,29 +34,29 @@ typedef struct {
     unsigned long spin_count;
 } CRITICAL_SECTION;
 
-void InitializeCriticalSection(CRITICAL_SECTION *lpCriticalSection){
+void WG_API InitializeCriticalSection(CRITICAL_SECTION *lpCriticalSection){
     (void)lpCriticalSection;
 }
 
-void DeleteCriticalSection(CRITICAL_SECTION *lpCriticalSection){
+void WG_API DeleteCriticalSection(CRITICAL_SECTION *lpCriticalSection){
     (void)lpCriticalSection;
 }
 
-void EnterCriticalSection(CRITICAL_SECTION *lpCriticalSection){
+void WG_API EnterCriticalSection(CRITICAL_SECTION *lpCriticalSection){
     (void)lpCriticalSection;
 }
 
-void LeaveCriticalSection(CRITICAL_SECTION *lpCriticalSection){
+void WG_API LeaveCriticalSection(CRITICAL_SECTION *lpCriticalSection){
     (void)lpCriticalSection;
 }
 
-int TryEnterCriticalSection(CRITICAL_SECTION *lpCriticalSection){
+int WG_API TryEnterCriticalSection(CRITICAL_SECTION *lpCriticalSection){
     (void)lpCriticalSection;
     return 1;
 }
 
 
-void MAIN_INIT(){
+void WG_API MAIN_INIT(){
     is_initilized = true;
     init_tablet();
     init_virtual_mouse();
@@ -63,7 +69,7 @@ void MAIN_INIT(){
     pthread_create(&check_buttons_thread, NULL, check_buttons, NULL);
     
 }
-void MAIN_DESTROY(){
+void WG_API MAIN_DESTROY(){
     destroy_tablet();
     destroy_layer_shell();
     destroy_virtual_mouse();
@@ -71,7 +77,7 @@ void MAIN_DESTROY(){
     destroy_libinput();
 }
 
-void SetCursorPos(int x, int y) {
+void WG_API SetCursorPos(int x, int y) {
     if (!is_initilized) MAIN_INIT();
     if (tablet.fd < 0) {
         perror("Tablet is not is_initilized \n");
@@ -80,14 +86,14 @@ void SetCursorPos(int x, int y) {
     send_absolute(x, y); 
 }
 
-bool GetCursorPos(POINT *point){
+bool WG_API GetCursorPos(POINT *point){
     if (!is_initilized) MAIN_INIT();
     (*point).x = cursor_x;
     (*point).y = cursor_y;
     return 1;
 }
 
-UINT SendInput(UINT cInputs, INPUT inputs[], int cbSize){
+UINT WG_API SendInput(UINT cInputs, INPUT inputs[], int cbSize){
     if (!is_initilized) MAIN_INIT();
     for (int i = 0; i < cInputs; i++){
         INPUT input = inputs[i];
@@ -143,7 +149,7 @@ UINT SendInput(UINT cInputs, INPUT inputs[], int cbSize){
     }
     return 0;
 }
-void GetSystemTime(SYSTEMTIME *lpSystemTime){
+void WG_API GetSystemTime(SYSTEMTIME *lpSystemTime){
     time_t rawtime;
     time(&rawtime);
     struct tm *utc_time = gmtime(&rawtime);
@@ -156,7 +162,7 @@ void GetSystemTime(SYSTEMTIME *lpSystemTime){
     (*lpSystemTime).wDayOfWeek = utc_time -> tm_wday;
 }
 
-void GetLocalTime(SYSTEMTIME *lpSystemTime){
+void WG_API GetLocalTime(SYSTEMTIME *lpSystemTime){
     time_t rawtime;
     time(&rawtime);
     struct tm *utc_time = localtime(&rawtime);
@@ -169,7 +175,7 @@ void GetLocalTime(SYSTEMTIME *lpSystemTime){
     (*lpSystemTime).wDayOfWeek = utc_time -> tm_wday;
 }
 
-UINT MapVirtualKeyA(UINT uCode, UINT uMapType){
+UINT WG_API MapVirtualKeyA(UINT uCode, UINT uMapType){
     
     switch (uMapType)
     {
@@ -212,7 +218,7 @@ UINT MapVirtualKeyA(UINT uCode, UINT uMapType){
     }
 }
 
-void mouse_event(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData, ULONG_PTR dwExtraInfo){
+void WG_API mouse_event(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData, ULONG_PTR dwExtraInfo){
     if (!is_initilized) MAIN_INIT();
     INPUT inp;
     inp.type = INPUT_MOUSE;
@@ -225,7 +231,7 @@ void mouse_event(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData, ULONG_PTR dwEx
     SendInput(1, inps, sizeof(INPUT));
 }
 
-void keybd_event(BYTE bVk, BYTE bScan, BYTE dwFlags, ULONG_PTR dwExtraInfo){
+void WG_API keybd_event(BYTE bVk, BYTE bScan, BYTE dwFlags, ULONG_PTR dwExtraInfo){
     if (!is_initilized) MAIN_INIT();
     INPUT inp;
     inp.type = INPUT_KEYBOARD;
@@ -237,15 +243,15 @@ void keybd_event(BYTE bVk, BYTE bScan, BYTE dwFlags, ULONG_PTR dwExtraInfo){
     SendInput(1, inps, sizeof(INPUT));
 }
 
-DWORD GetLastError(void){
+DWORD WG_API GetLastError(void){
     return g_last_error;
 }
 
-void SetLastError(DWORD error){
+void WG_API SetLastError(DWORD error){
     g_last_error = error;
 }
 
-void Sleep(DWORD dwMilliseconds){
+void WG_API Sleep(DWORD dwMilliseconds){
     struct timespec req = {
         .tv_sec = (time_t)(dwMilliseconds / 1000),
         .tv_nsec = (long)((dwMilliseconds % 1000) * 1000000UL),
@@ -254,7 +260,7 @@ void Sleep(DWORD dwMilliseconds){
     }
 }
 
-DWORD GetTickCount(void){
+DWORD WG_API GetTickCount(void){
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
         return 0;
@@ -263,11 +269,11 @@ DWORD GetTickCount(void){
     return (DWORD)ms;
 }
 
-DWORD GetCurrentProcessId(void){
+DWORD WG_API GetCurrentProcessId(void){
     return (DWORD)getpid();
 }
 
-DWORD GetCurrentThreadId(void){
+DWORD WG_API GetCurrentThreadId(void){
 #ifdef SYS_gettid
     return (DWORD)syscall(SYS_gettid);
 #else
@@ -275,23 +281,23 @@ DWORD GetCurrentThreadId(void){
 #endif
 }
 
-BOOL Beep(DWORD dwFreq, DWORD dwDuration){
+BOOL WG_API Beep(DWORD dwFreq, DWORD dwDuration){
     (void)dwFreq;
     Sleep(dwDuration);
     return 1;
 }
 
-BOOL IsDBCSLeadByteEx(UINT CodePage, BYTE TestChar){
+BOOL WG_API IsDBCSLeadByteEx(UINT CodePage, BYTE TestChar){
     (void)CodePage;
     (void)TestChar;
     return 0;
 }
 
-UINT GetACP(void){
+UINT WG_API GetACP(void){
     return 65001;
 }
 
-int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, const char *lpMultiByteStr, int cbMultiByte, unsigned short *lpWideCharStr, int cchWideChar){
+int WG_API MultiByteToWideChar(UINT CodePage, DWORD dwFlags, const char *lpMultiByteStr, int cbMultiByte, unsigned short *lpWideCharStr, int cchWideChar){
     (void)CodePage;
     (void)dwFlags;
     if (lpMultiByteStr == NULL) {
@@ -311,7 +317,7 @@ int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, const char *lpMultiByteStr
     return (int)out_len;
 }
 
-int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, const unsigned short *lpWideCharStr, int cchWideChar, char *lpMultiByteStr, int cbMultiByte, const char *lpDefaultChar, int *lpUsedDefaultChar){
+int WG_API WideCharToMultiByte(UINT CodePage, DWORD dwFlags, const unsigned short *lpWideCharStr, int cchWideChar, char *lpMultiByteStr, int cbMultiByte, const char *lpDefaultChar, int *lpUsedDefaultChar){
     (void)CodePage;
     (void)dwFlags;
     (void)lpDefaultChar;
@@ -344,12 +350,12 @@ int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, const unsigned short *lpWi
     return (int)out_len;
 }
 
-void* SetUnhandledExceptionFilter(void *lpTopLevelExceptionFilter){
+void* WG_API SetUnhandledExceptionFilter(void *lpTopLevelExceptionFilter){
     (void)lpTopLevelExceptionFilter;
     return NULL;
 }
 
-DWORD TlsAlloc(void){
+DWORD WG_API TlsAlloc(void){
     pthread_mutex_lock(&g_tls_lock);
     for (DWORD i = 0; i < (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0])); ++i) {
         if (!g_tls_in_use[i]) {
@@ -368,7 +374,7 @@ DWORD TlsAlloc(void){
     return 0xFFFFFFFFu;
 }
 
-BOOL TlsFree(DWORD dwTlsIndex){
+BOOL WG_API TlsFree(DWORD dwTlsIndex){
     if (dwTlsIndex >= (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0]))) {
         SetLastError(87);
         return 0;
@@ -385,7 +391,7 @@ BOOL TlsFree(DWORD dwTlsIndex){
     return 1;
 }
 
-BOOL TlsSetValue(DWORD dwTlsIndex, void *lpTlsValue){
+BOOL WG_API TlsSetValue(DWORD dwTlsIndex, void *lpTlsValue){
     if (dwTlsIndex >= (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0])) || !g_tls_in_use[dwTlsIndex]) {
         SetLastError(87);
         return 0;
@@ -397,7 +403,7 @@ BOOL TlsSetValue(DWORD dwTlsIndex, void *lpTlsValue){
     return 1;
 }
 
-void* TlsGetValue(DWORD dwTlsIndex){
+void* WG_API TlsGetValue(DWORD dwTlsIndex){
     if (dwTlsIndex >= (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0])) || !g_tls_in_use[dwTlsIndex]) {
         SetLastError(87);
         return NULL;
@@ -405,7 +411,7 @@ void* TlsGetValue(DWORD dwTlsIndex){
     return pthread_getspecific(g_tls_keys[dwTlsIndex]);
 }
 
-BOOL VirtualProtect(void *lpAddress, size_t dwSize, DWORD flNewProtect, DWORD *lpflOldProtect){
+BOOL WG_API VirtualProtect(void *lpAddress, size_t dwSize, DWORD flNewProtect, DWORD *lpflOldProtect){
     (void)lpAddress;
     (void)dwSize;
     (void)flNewProtect;
@@ -425,7 +431,7 @@ typedef struct {
     DWORD Type;
 } MEMORY_BASIC_INFORMATION_WG;
 
-size_t VirtualQuery(const void *lpAddress, MEMORY_BASIC_INFORMATION_WG *lpBuffer, size_t dwLength){
+size_t WG_API VirtualQuery(const void *lpAddress, MEMORY_BASIC_INFORMATION_WG *lpBuffer, size_t dwLength){
     if (lpBuffer == NULL || dwLength < sizeof(MEMORY_BASIC_INFORMATION_WG)) {
         SetLastError(87);
         return 0;
@@ -440,6 +446,6 @@ size_t VirtualQuery(const void *lpAddress, MEMORY_BASIC_INFORMATION_WG *lpBuffer
     return sizeof(MEMORY_BASIC_INFORMATION_WG);
 }
 
-void ExitProcess(UINT uExitCode){
+void WG_API ExitProcess(UINT uExitCode){
     exit((int)uExitCode);
 }
