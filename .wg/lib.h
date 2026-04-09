@@ -19,6 +19,7 @@
 #endif
 
 bool is_initilized = false;
+static bool g_input_backend_available = false;
 static __thread DWORD g_last_error = 0;
 static pthread_mutex_t g_tls_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_key_t g_tls_keys[128];
@@ -58,18 +59,29 @@ int WG_API TryEnterCriticalSection(CRITICAL_SECTION *lpCriticalSection){
 
 void WG_API MAIN_INIT(){
     is_initilized = true;
+    if (access("/dev/uinput", W_OK) != 0) {
+        g_input_backend_available = false;
+        return;
+    }
+
     init_tablet();
     init_virtual_mouse();
     initilize_keyboard();
     init_libinput();
     init_layer_shell();
+    g_input_backend_available = (tablet.fd >= 0);
+    if (!g_input_backend_available) {
+        return;
+    }
+
     pthread_t check_buttons_thread;
-    pthread_t cursor_pos_thread;
-    //pthread_create(&cursor_pos_thread, NULL, update_cursor_pos, NULL); 
     pthread_create(&check_buttons_thread, NULL, check_buttons, NULL);
     
 }
 void WG_API MAIN_DESTROY(){
+    if (!g_input_backend_available) {
+        return;
+    }
     destroy_tablet();
     destroy_layer_shell();
     destroy_virtual_mouse();
@@ -79,8 +91,9 @@ void WG_API MAIN_DESTROY(){
 
 void WG_API SetCursorPos(int x, int y) {
     if (!is_initilized) MAIN_INIT();
-    if (tablet.fd < 0) {
-        perror("Tablet is not is_initilized \n");
+    cursor_x = x;
+    cursor_y = y;
+    if (!g_input_backend_available || tablet.fd < 0) {
         return;
     }
     send_absolute(x, y); 
@@ -94,11 +107,22 @@ bool WG_API GetCursorPos(POINT *point){
 }
 
 UINT WG_API SendInput(UINT cInputs, INPUT inputs[], int cbSize){
+    (void)cbSize;
     if (!is_initilized) MAIN_INIT();
     for (int i = 0; i < cInputs; i++){
         INPUT input = inputs[i];
         switch (input.type){
             case (INPUT_MOUSE):
+                if (!g_input_backend_available) {
+                    if (input.mi.dwFlags == (MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE)) {
+                        cursor_x = input.mi.dx;
+                        cursor_y = input.mi.dy;
+                    } else if (input.mi.dwFlags == MOUSEEVENTF_MOVE) {
+                        cursor_x += input.mi.dx;
+                        cursor_y += input.mi.dy;
+                    }
+                    break;
+                }
                 switch (input.mi.dwFlags){
                     case (MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE):
                         SetCursorPos(input.mi.dx, input.mi.dy);
@@ -136,6 +160,9 @@ UINT WG_API SendInput(UINT cInputs, INPUT inputs[], int cbSize){
                 break;
                 
             case (INPUT_KEYBOARD):
+                if (!g_input_backend_available) {
+                    break;
+                }
                 bool is_pressed = 0;
                 if (input.ki.dwFlags == 0){
                     is_pressed = 1;
