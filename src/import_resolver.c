@@ -131,10 +131,8 @@ static int WINRUN_MS_ABI builtin_puts(const char *s) { return puts(s); }
 static void WINRUN_MS_ABI builtin__lock(int locknum) { (void)locknum; }
 static void WINRUN_MS_ABI builtin__unlock(int locknum) { (void)locknum; }
 static void *WINRUN_MS_ABI builtin__onexit(void *fn) {
-    if (fn) {
-        atexit((void (*)(void))fn);
-    }
-    return fn;
+    (void)fn;
+    return NULL;
 }
 static void WINRUN_MS_ABI builtin__amsg_exit(int rc) { exit(rc); }
 static void *WINRUN_MS_ABI builtin_signal(int signum, void *handler) {
