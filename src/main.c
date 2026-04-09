@@ -12,29 +12,32 @@ static bool env_debug_enabled(void) {
     return debug != NULL && strcmp(debug, "0") != 0;
 }
 
-static bool file_exists(const char *path) {
-    return access(path, R_OK) == 0;
-}
-
 static const char *resolve_winapi_lib_path(void) {
     const char *env_path = getenv("WINRUN_WINAPI_LIB");
     if (env_path && env_path[0] != '\0') {
         return env_path;
     }
+    return "./lib/libwinapi.so";
+}
 
-    static const char *candidates[] = {
-        "./lib/libwinapi.so",
-        "./.wg/libwinapi.so",
-        "./build/lib/libwinapi.so",
-    };
-
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
-        if (file_exists(candidates[i])) {
-            return candidates[i];
-        }
+static char *normalize_windows_exe_path(const char *raw_path) {
+    size_t len = strlen(raw_path);
+    char *normalized = malloc(len + 1);
+    if (!normalized) {
+        return NULL;
     }
 
-    return "./lib/libwinapi.so";
+    size_t out = 0;
+    for (size_t i = 0; i < len; ++i) {
+        if (raw_path[i] == '\\' && i + 1 < len && raw_path[i + 1] == ' ') {
+            normalized[out++] = ' ';
+            ++i;
+            continue;
+        }
+        normalized[out++] = raw_path[i];
+    }
+    normalized[out] = '\0';
+    return normalized;
 }
 
 int main(int argc, char **argv) {
@@ -46,10 +49,17 @@ int main(int argc, char **argv) {
     bool debug = env_debug_enabled();
     install_signal_handlers(debug);
 
+    char *exe_path = normalize_windows_exe_path(argv[1]);
+    if (!exe_path) {
+        fprintf(stderr, "out of memory while preparing executable path\n");
+        return 1;
+    }
+
     pe_image image;
-    int rc = pe_parse_image(argv[1], &image);
+    int rc = pe_parse_image(exe_path, &image);
     if (rc != 0) {
-        fprintf(stderr, "failed to parse PE image '%s' (rc=%d)\n", argv[1], rc);
+        fprintf(stderr, "failed to parse PE image '%s' (rc=%d)\n", exe_path, rc);
+        free(exe_path);
         return 1;
     }
 
@@ -58,6 +68,7 @@ int main(int argc, char **argv) {
     if (rc != 0) {
         fprintf(stderr, "failed to map image (rc=%d)\n", rc);
         pe_destroy_image(&image);
+        free(exe_path);
         return 1;
     }
 
@@ -66,14 +77,20 @@ int main(int argc, char **argv) {
         fprintf(stderr, "failed to apply relocations (rc=%d)\n", rc);
         unmap_pe_image(&mapped);
         pe_destroy_image(&image);
+        free(exe_path);
         return 1;
     }
 
     const char *winapi_lib_path = resolve_winapi_lib_path();
     void *winapi = dlopen(winapi_lib_path, RTLD_NOW | RTLD_LOCAL);
     if (!winapi) {
-        fprintf(stderr, "warning: could not load WinAPI library '%s': %s\n", winapi_lib_path, dlerror());
-    } else if (debug) {
+        fprintf(stderr, "failed to load WinAPI library '%s': %s\n", winapi_lib_path, dlerror());
+        unmap_pe_image(&mapped);
+        pe_destroy_image(&image);
+        free(exe_path);
+        return 1;
+    }
+    if (debug) {
         fprintf(stderr, "winrun: loaded WinAPI shim from %s\n", winapi_lib_path);
     }
 
@@ -91,6 +108,7 @@ int main(int argc, char **argv) {
         if (winapi) {
             dlclose(winapi);
         }
+        free(exe_path);
         return 1;
     }
 
@@ -102,22 +120,20 @@ int main(int argc, char **argv) {
         if (winapi) {
             dlclose(winapi);
         }
+        free(exe_path);
         return 1;
     }
 
-    const char *strict_prot_env = getenv("WINRUN_STRICT_PROT");
-    bool strict_prot = strict_prot_env && strcmp(strict_prot_env, "0") != 0;
-    if (strict_prot) {
-        rc = protect_pe_image_sections(&image, &mapped);
-        if (rc != 0) {
-            fprintf(stderr, "failed to apply section protections (rc=%d)\n", rc);
-            unmap_pe_image(&mapped);
-            pe_destroy_image(&image);
-            if (winapi) {
-                dlclose(winapi);
-            }
-            return 1;
+    rc = protect_pe_image_sections(&image, &mapped);
+    if (rc != 0) {
+        fprintf(stderr, "failed to apply section protections (rc=%d)\n", rc);
+        unmap_pe_image(&mapped);
+        pe_destroy_image(&image);
+        if (winapi) {
+            dlclose(winapi);
         }
+        free(exe_path);
+        return 1;
     }
 
     int app_rc = execute_entry_point(&image, &mapped, argc - 1, &argv[1]);
@@ -127,6 +143,7 @@ int main(int argc, char **argv) {
     if (winapi) {
         dlclose(winapi);
     }
+    free(exe_path);
 
     return app_rc;
 }
