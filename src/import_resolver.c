@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,10 @@ static char **g_loader_initenv = NULL;
 static unsigned int g_loader_lc_codepage = 65001;
 static int g_loader_mb_cur_max = 1;
 static __thread uint32_t g_win_last_error = 0;
+typedef void (WINRUN_MS_ABI *winrun_onexit_fn)(void);
+static winrun_onexit_fn g_onexit_callbacks[256];
+static size_t g_onexit_count = 0;
+static bool g_running_onexit_callbacks = false;
 
 void set_loader_runtime_args(int argc, char **argv) {
     g_loader_argc = argc;
@@ -49,7 +54,26 @@ static int WINRUN_MS_ABI builtin__set_new_mode(int mode) { g_loader_commode = mo
 static int WINRUN_MS_ABI builtin__configthreadlocale(int mode) { (void)mode; return 0; }
 static int WINRUN_MS_ABI builtin___setusermatherr(void *handler) { (void)handler; return 0; }
 static void *WINRUN_MS_ABI builtin___C_specific_handler(void) { return NULL; }
-static void WINRUN_MS_ABI builtin__cexit(void) {}
+static FILE *sanitize_stream(FILE *stream) {
+    if (stream == stdin || stream == stdout || stream == stderr) {
+        return stream;
+    }
+    return stdout;
+}
+static void run_onexit_callbacks(void) {
+    if (g_running_onexit_callbacks) {
+        return;
+    }
+    g_running_onexit_callbacks = true;
+    while (g_onexit_count > 0) {
+        winrun_onexit_fn fn = g_onexit_callbacks[--g_onexit_count];
+        if (fn) {
+            fn();
+        }
+    }
+    g_running_onexit_callbacks = false;
+}
+static void WINRUN_MS_ABI builtin__cexit(void) { run_onexit_callbacks(); }
 static int WINRUN_MS_ABI builtin__configure_narrow_argv(int mode) { (void)mode; return 0; }
 static int WINRUN_MS_ABI builtin__crt_atexit(void (*fn)(void)) { return fn ? atexit(fn) : 0; }
 static int WINRUN_MS_ABI builtin__initialize_narrow_environment(void) { return 0; }
@@ -102,7 +126,8 @@ static FILE *WINRUN_MS_ABI builtin___iob_func(void) { return stdin; }
 static int WINRUN_MS_ABI builtin___stdio_common_vfprintf(unsigned long long options, FILE *stream, const char *format, void *locale, va_list args) {
     (void)options;
     (void)locale;
-    if (!stream || !format) {
+    stream = sanitize_stream(stream);
+    if (!format) {
         errno = EINVAL;
         return -1;
     }
@@ -122,19 +147,22 @@ static char *WINRUN_MS_ABI builtin_strerror(int errnum) { return strerror(errnum
 static int WINRUN_MS_ABI builtin_fprintf(FILE *stream, const char *format, ...) {
     va_list args;
     va_start(args, format);
-    int rc = vfprintf(stream, format, args);
+    int rc = vfprintf(sanitize_stream(stream), format, args);
     va_end(args);
     return rc;
 }
-static int WINRUN_MS_ABI builtin_vfprintf(FILE *stream, const char *format, va_list args) { return vfprintf(stream, format, args); }
-static int WINRUN_MS_ABI builtin_fputc(int c, FILE *stream) { return fputc(c, stream); }
-static size_t WINRUN_MS_ABI builtin_fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream) { return fwrite(ptr, size, nmemb, stream); }
+static int WINRUN_MS_ABI builtin_vfprintf(FILE *stream, const char *format, va_list args) { return vfprintf(sanitize_stream(stream), format, args); }
+static int WINRUN_MS_ABI builtin_fputc(int c, FILE *stream) { return fputc(c, sanitize_stream(stream)); }
+static size_t WINRUN_MS_ABI builtin_fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream) { return fwrite(ptr, size, nmemb, sanitize_stream(stream)); }
 static int WINRUN_MS_ABI builtin_getchar(void) { return getchar(); }
 static int WINRUN_MS_ABI builtin_puts(const char *s) { return puts(s); }
 static void WINRUN_MS_ABI builtin__lock(int locknum) { (void)locknum; }
 static void WINRUN_MS_ABI builtin__unlock(int locknum) { (void)locknum; }
-static void *WINRUN_MS_ABI builtin__onexit(void *fn) {
-    (void)fn;
+static winrun_onexit_fn WINRUN_MS_ABI builtin__onexit(winrun_onexit_fn fn) {
+    if (fn && g_onexit_count < (sizeof(g_onexit_callbacks) / sizeof(g_onexit_callbacks[0]))) {
+        g_onexit_callbacks[g_onexit_count++] = fn;
+        return fn;
+    }
     return NULL;
 }
 static void WINRUN_MS_ABI builtin__amsg_exit(int rc) { exit(rc); }
@@ -144,7 +172,10 @@ static void *WINRUN_MS_ABI builtin_signal(int signum, void *handler) {
     return NULL;
 }
 static void WINRUN_MS_ABI builtin_abort(void) { abort(); }
-static void WINRUN_MS_ABI builtin_exit(int code) { exit(code); }
+static void WINRUN_MS_ABI builtin_exit(int code) {
+    run_onexit_callbacks();
+    exit(code);
+}
 static void WINRUN_MS_ABI builtin__exit(int code) { _Exit(code); }
 static uint32_t WINRUN_MS_ABI builtin_GetLastError(void) { return g_win_last_error; }
 static void WINRUN_MS_ABI builtin_SetLastError(uint32_t err) { g_win_last_error = err; }
