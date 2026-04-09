@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <locale.h>
+#include <time.h>
+#include <unistd.h>
 #include <wchar.h>
 
 #if defined(__x86_64__)
@@ -26,6 +28,7 @@ static int g_loader_commode = 0;
 static char **g_loader_initenv = NULL;
 static unsigned int g_loader_lc_codepage = 65001;
 static int g_loader_mb_cur_max = 1;
+static __thread uint32_t g_win_last_error = 0;
 
 void set_loader_runtime_args(int argc, char **argv) {
     g_loader_argc = argc;
@@ -145,10 +148,10 @@ static void WINRUN_MS_ABI builtin_exit(int code) { exit(code); }
 static void WINRUN_MS_ABI builtin__exit(int code) { _Exit(code); }
 static uint32_t WINRUN_MS_ABI builtin_GetLastError(void) { return g_win_last_error; }
 static void WINRUN_MS_ABI builtin_SetLastError(uint32_t err) { g_win_last_error = err; }
-static void WINRUN_MS_ABI builtin_Sleep(uint32_t millis) {
+static void WINRUN_MS_ABI builtin_Sleep(uint32_t ms) {
     struct timespec req = {
-        .tv_sec = (time_t)(millis / 1000),
-        .tv_nsec = (long)((millis % 1000) * 1000000UL),
+        .tv_sec = (time_t)(ms / 1000),
+        .tv_nsec = (long)((ms % 1000) * 1000000UL),
     };
     while (nanosleep(&req, &req) != 0 && errno == EINTR) {
     }
@@ -158,27 +161,10 @@ static uint32_t WINRUN_MS_ABI builtin_GetTickCount(void) {
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
         return 0;
     }
-    uint64_t ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
-    return (uint32_t)ms;
+    uint64_t total_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    return (uint32_t)total_ms;
 }
-static uint32_t WINRUN_MS_ABI builtin_GetCurrentProcessId(void) {
-    return (uint32_t)getpid();
-}
-static uint32_t WINRUN_MS_ABI builtin_GetCurrentThreadId(void) {
-#if defined(__linux__) && defined(SYS_gettid)
-    return (uint32_t)syscall(SYS_gettid);
-#else
-    return (uint32_t)getpid();
-#endif
-}
-static int WINRUN_MS_ABI builtin_Beep(uint32_t frequency, uint32_t duration) {
-    (void)frequency;
-    builtin_Sleep(duration);
-    return 1;
-}
-static void WINRUN_MS_ABI builtin_ExitProcess(uint32_t code) {
-    exit((int)code);
-}
+static uint32_t WINRUN_MS_ABI builtin_GetCurrentProcessId(void) { return (uint32_t)getpid(); }
 
 static void *resolve_builtin_symbol(const char *name) {
     if (strcmp(name, "__p__environ") == 0) return (void *)(uintptr_t)builtin___p__environ;
@@ -238,9 +224,6 @@ static void *resolve_builtin_symbol(const char *name) {
     if (strcmp(name, "Sleep") == 0) return (void *)(uintptr_t)builtin_Sleep;
     if (strcmp(name, "GetTickCount") == 0) return (void *)(uintptr_t)builtin_GetTickCount;
     if (strcmp(name, "GetCurrentProcessId") == 0) return (void *)(uintptr_t)builtin_GetCurrentProcessId;
-    if (strcmp(name, "GetCurrentThreadId") == 0) return (void *)(uintptr_t)builtin_GetCurrentThreadId;
-    if (strcmp(name, "Beep") == 0) return (void *)(uintptr_t)builtin_Beep;
-    if (strcmp(name, "ExitProcess") == 0) return (void *)(uintptr_t)builtin_ExitProcess;
     return NULL;
 }
 
