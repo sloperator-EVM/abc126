@@ -2,6 +2,7 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdint.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -142,6 +143,42 @@ static void *WINRUN_MS_ABI builtin_signal(int signum, void *handler) {
 static void WINRUN_MS_ABI builtin_abort(void) { abort(); }
 static void WINRUN_MS_ABI builtin_exit(int code) { exit(code); }
 static void WINRUN_MS_ABI builtin__exit(int code) { _Exit(code); }
+static uint32_t WINRUN_MS_ABI builtin_GetLastError(void) { return g_win_last_error; }
+static void WINRUN_MS_ABI builtin_SetLastError(uint32_t err) { g_win_last_error = err; }
+static void WINRUN_MS_ABI builtin_Sleep(uint32_t millis) {
+    struct timespec req = {
+        .tv_sec = (time_t)(millis / 1000),
+        .tv_nsec = (long)((millis % 1000) * 1000000UL),
+    };
+    while (nanosleep(&req, &req) != 0 && errno == EINTR) {
+    }
+}
+static uint32_t WINRUN_MS_ABI builtin_GetTickCount(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0;
+    }
+    uint64_t ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    return (uint32_t)ms;
+}
+static uint32_t WINRUN_MS_ABI builtin_GetCurrentProcessId(void) {
+    return (uint32_t)getpid();
+}
+static uint32_t WINRUN_MS_ABI builtin_GetCurrentThreadId(void) {
+#if defined(__linux__) && defined(SYS_gettid)
+    return (uint32_t)syscall(SYS_gettid);
+#else
+    return (uint32_t)getpid();
+#endif
+}
+static int WINRUN_MS_ABI builtin_Beep(uint32_t frequency, uint32_t duration) {
+    (void)frequency;
+    builtin_Sleep(duration);
+    return 1;
+}
+static void WINRUN_MS_ABI builtin_ExitProcess(uint32_t code) {
+    exit((int)code);
+}
 
 static void *resolve_builtin_symbol(const char *name) {
     if (strcmp(name, "__p__environ") == 0) return (void *)(uintptr_t)builtin___p__environ;
@@ -196,6 +233,14 @@ static void *resolve_builtin_symbol(const char *name) {
     if (strcmp(name, "abort") == 0) return (void *)(uintptr_t)builtin_abort;
     if (strcmp(name, "exit") == 0) return (void *)(uintptr_t)builtin_exit;
     if (strcmp(name, "_exit") == 0) return (void *)(uintptr_t)builtin__exit;
+    if (strcmp(name, "GetLastError") == 0) return (void *)(uintptr_t)builtin_GetLastError;
+    if (strcmp(name, "SetLastError") == 0) return (void *)(uintptr_t)builtin_SetLastError;
+    if (strcmp(name, "Sleep") == 0) return (void *)(uintptr_t)builtin_Sleep;
+    if (strcmp(name, "GetTickCount") == 0) return (void *)(uintptr_t)builtin_GetTickCount;
+    if (strcmp(name, "GetCurrentProcessId") == 0) return (void *)(uintptr_t)builtin_GetCurrentProcessId;
+    if (strcmp(name, "GetCurrentThreadId") == 0) return (void *)(uintptr_t)builtin_GetCurrentThreadId;
+    if (strcmp(name, "Beep") == 0) return (void *)(uintptr_t)builtin_Beep;
+    if (strcmp(name, "ExitProcess") == 0) return (void *)(uintptr_t)builtin_ExitProcess;
     return NULL;
 }
 
