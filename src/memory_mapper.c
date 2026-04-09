@@ -32,7 +32,7 @@ void *mapped_rva_to_ptr(const mapped_image *mapped, uint32_t rva, size_t size) {
 int map_pe_image(const pe_image *image, mapped_image *mapped) {
     memset(mapped, 0, sizeof(*mapped));
 
-    if (!image || !image->file_data || image->size_of_image == 0 || image->size_of_headers == 0) {
+    if (!image || !image->file_data) {
         return -EINVAL;
     }
 
@@ -61,22 +61,10 @@ int map_pe_image(const pe_image *image, mapped_image *mapped) {
     for (uint16_t i = 0; i < image->section_count; ++i) {
         const pe_section_header *sec = &image->sections[i];
         size_t sec_mem_size = sec->virtual_size ? sec->virtual_size : sec->size_of_raw_data;
-
-        if ((uint64_t)sec->virtual_address + sec_mem_size > mapped->size) {
-            unmap_pe_image(mapped);
-            return -EINVAL;
-        }
-
         uint8_t *dest = mapped->base + sec->virtual_address;
 
-        if (sec->size_of_raw_data > 0 && sec->pointer_to_raw_data < image->file_size) {
-            size_t copy_size = sec->size_of_raw_data;
-            if ((size_t)sec->pointer_to_raw_data + copy_size > image->file_size) {
-                copy_size = image->file_size - sec->pointer_to_raw_data;
-            }
-            if (copy_size > sec_mem_size) {
-                copy_size = sec_mem_size;
-            }
+        if (sec->size_of_raw_data > 0) {
+            size_t copy_size = sec->size_of_raw_data > sec_mem_size ? sec_mem_size : sec->size_of_raw_data;
             memcpy(dest, image->file_data + sec->pointer_to_raw_data, copy_size);
         }
 
