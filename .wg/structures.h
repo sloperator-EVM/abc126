@@ -6,6 +6,7 @@ typedef unsigned long long ULONG_PTR;
 typedef unsigned short WORD;
 typedef unsigned int UINT;
 typedef unsigned char BYTE;
+typedef int BOOL;
 
 #define MOUSEEVENTF_MOVE	0x0001
 #define MOUSEEVENTF_LEFTDOWN	0x0002
@@ -85,4 +86,3 @@ typedef struct _SYSTEMTIME {
   WORD wSecond;
   WORD wMilliseconds;
 } SYSTEMTIME;
-
