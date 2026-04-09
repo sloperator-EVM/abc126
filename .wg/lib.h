@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include "getAbsPos.h"
 #include <pthread.h>
 #include <time.h>
@@ -20,6 +21,7 @@
 
 bool is_initilized = false;
 static bool g_input_backend_available = false;
+static bool g_input_backend_warned = false;
 static __thread DWORD g_last_error = 0;
 static pthread_mutex_t g_tls_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_key_t g_tls_keys[128];
@@ -61,6 +63,13 @@ void WG_API MAIN_INIT(){
     is_initilized = true;
     if (access("/dev/uinput", W_OK) != 0) {
         g_input_backend_available = false;
+        if (!g_input_backend_warned) {
+            const char *debug = getenv("WINRUN_DEBUG");
+            if (debug && debug[0] != '\0' && strcmp(debug, "0") != 0) {
+                fprintf(stderr, "winrun: /dev/uinput unavailable; using in-memory cursor fallback (no real cursor movement)\n");
+            }
+            g_input_backend_warned = true;
+        }
         return;
     }
 
