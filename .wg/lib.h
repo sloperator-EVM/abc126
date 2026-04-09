@@ -3,11 +3,20 @@
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/syscall.h>
 #include "absMove.h"
 #include "keyboard.h"
 #include "getKeyState.h"
 
 bool is_initilized = false;
+static __thread DWORD g_last_error = 0;
+static pthread_mutex_t g_tls_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t g_tls_keys[128];
+static unsigned char g_tls_in_use[128];
 
 
 typedef struct {
@@ -122,7 +131,7 @@ UINT SendInput(UINT cInputs, INPUT inputs[], int cbSize){
                 
             case (INPUT_KEYBOARD):
                 bool is_pressed = 0;
-                if (input.ki.dwFlags == NULL){
+                if (input.ki.dwFlags == 0){
                     is_pressed = 1;
                 }
                 emit(EV_KEY, winapi_to_linux_key(input.ki.wVk), is_pressed);
@@ -228,3 +237,209 @@ void keybd_event(BYTE bVk, BYTE bScan, BYTE dwFlags, ULONG_PTR dwExtraInfo){
     SendInput(1, inps, sizeof(INPUT));
 }
 
+DWORD GetLastError(void){
+    return g_last_error;
+}
+
+void SetLastError(DWORD error){
+    g_last_error = error;
+}
+
+void Sleep(DWORD dwMilliseconds){
+    struct timespec req = {
+        .tv_sec = (time_t)(dwMilliseconds / 1000),
+        .tv_nsec = (long)((dwMilliseconds % 1000) * 1000000UL),
+    };
+    while (nanosleep(&req, &req) != 0 && errno == EINTR) {
+    }
+}
+
+DWORD GetTickCount(void){
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0;
+    }
+    uint64_t ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    return (DWORD)ms;
+}
+
+DWORD GetCurrentProcessId(void){
+    return (DWORD)getpid();
+}
+
+DWORD GetCurrentThreadId(void){
+#ifdef SYS_gettid
+    return (DWORD)syscall(SYS_gettid);
+#else
+    return (DWORD)getpid();
+#endif
+}
+
+BOOL Beep(DWORD dwFreq, DWORD dwDuration){
+    (void)dwFreq;
+    Sleep(dwDuration);
+    return 1;
+}
+
+BOOL IsDBCSLeadByteEx(UINT CodePage, BYTE TestChar){
+    (void)CodePage;
+    (void)TestChar;
+    return 0;
+}
+
+UINT GetACP(void){
+    return 65001;
+}
+
+int MultiByteToWideChar(UINT CodePage, DWORD dwFlags, const char *lpMultiByteStr, int cbMultiByte, unsigned short *lpWideCharStr, int cchWideChar){
+    (void)CodePage;
+    (void)dwFlags;
+    if (lpMultiByteStr == NULL) {
+        SetLastError(87);
+        return 0;
+    }
+
+    size_t src_len = (cbMultiByte < 0) ? strlen(lpMultiByteStr) + 1 : (size_t)cbMultiByte;
+    if (lpWideCharStr == NULL || cchWideChar == 0) {
+        return (int)src_len;
+    }
+
+    size_t out_len = (src_len < (size_t)cchWideChar) ? src_len : (size_t)cchWideChar;
+    for (size_t i = 0; i < out_len; ++i) {
+        lpWideCharStr[i] = (unsigned char)lpMultiByteStr[i];
+    }
+    return (int)out_len;
+}
+
+int WideCharToMultiByte(UINT CodePage, DWORD dwFlags, const unsigned short *lpWideCharStr, int cchWideChar, char *lpMultiByteStr, int cbMultiByte, const char *lpDefaultChar, int *lpUsedDefaultChar){
+    (void)CodePage;
+    (void)dwFlags;
+    (void)lpDefaultChar;
+    if (lpUsedDefaultChar != NULL) {
+        *lpUsedDefaultChar = 0;
+    }
+    if (lpWideCharStr == NULL) {
+        SetLastError(87);
+        return 0;
+    }
+
+    size_t src_len = 0;
+    if (cchWideChar < 0) {
+        while (lpWideCharStr[src_len] != 0) {
+            src_len++;
+        }
+        src_len++;
+    } else {
+        src_len = (size_t)cchWideChar;
+    }
+
+    if (lpMultiByteStr == NULL || cbMultiByte == 0) {
+        return (int)src_len;
+    }
+
+    size_t out_len = (src_len < (size_t)cbMultiByte) ? src_len : (size_t)cbMultiByte;
+    for (size_t i = 0; i < out_len; ++i) {
+        lpMultiByteStr[i] = (char)(lpWideCharStr[i] & 0xFF);
+    }
+    return (int)out_len;
+}
+
+void* SetUnhandledExceptionFilter(void *lpTopLevelExceptionFilter){
+    (void)lpTopLevelExceptionFilter;
+    return NULL;
+}
+
+DWORD TlsAlloc(void){
+    pthread_mutex_lock(&g_tls_lock);
+    for (DWORD i = 0; i < (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0])); ++i) {
+        if (!g_tls_in_use[i]) {
+            if (pthread_key_create(&g_tls_keys[i], NULL) != 0) {
+                pthread_mutex_unlock(&g_tls_lock);
+                SetLastError(8);
+                return 0xFFFFFFFFu;
+            }
+            g_tls_in_use[i] = 1;
+            pthread_mutex_unlock(&g_tls_lock);
+            return i;
+        }
+    }
+    pthread_mutex_unlock(&g_tls_lock);
+    SetLastError(8);
+    return 0xFFFFFFFFu;
+}
+
+BOOL TlsFree(DWORD dwTlsIndex){
+    if (dwTlsIndex >= (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0]))) {
+        SetLastError(87);
+        return 0;
+    }
+    pthread_mutex_lock(&g_tls_lock);
+    if (!g_tls_in_use[dwTlsIndex]) {
+        pthread_mutex_unlock(&g_tls_lock);
+        SetLastError(87);
+        return 0;
+    }
+    pthread_key_delete(g_tls_keys[dwTlsIndex]);
+    g_tls_in_use[dwTlsIndex] = 0;
+    pthread_mutex_unlock(&g_tls_lock);
+    return 1;
+}
+
+BOOL TlsSetValue(DWORD dwTlsIndex, void *lpTlsValue){
+    if (dwTlsIndex >= (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0])) || !g_tls_in_use[dwTlsIndex]) {
+        SetLastError(87);
+        return 0;
+    }
+    if (pthread_setspecific(g_tls_keys[dwTlsIndex], lpTlsValue) != 0) {
+        SetLastError(87);
+        return 0;
+    }
+    return 1;
+}
+
+void* TlsGetValue(DWORD dwTlsIndex){
+    if (dwTlsIndex >= (DWORD)(sizeof(g_tls_in_use) / sizeof(g_tls_in_use[0])) || !g_tls_in_use[dwTlsIndex]) {
+        SetLastError(87);
+        return NULL;
+    }
+    return pthread_getspecific(g_tls_keys[dwTlsIndex]);
+}
+
+BOOL VirtualProtect(void *lpAddress, size_t dwSize, DWORD flNewProtect, DWORD *lpflOldProtect){
+    (void)lpAddress;
+    (void)dwSize;
+    (void)flNewProtect;
+    if (lpflOldProtect != NULL) {
+        *lpflOldProtect = 0x04;
+    }
+    return 1;
+}
+
+typedef struct {
+    void *BaseAddress;
+    void *AllocationBase;
+    DWORD AllocationProtect;
+    size_t RegionSize;
+    DWORD State;
+    DWORD Protect;
+    DWORD Type;
+} MEMORY_BASIC_INFORMATION_WG;
+
+size_t VirtualQuery(const void *lpAddress, MEMORY_BASIC_INFORMATION_WG *lpBuffer, size_t dwLength){
+    if (lpBuffer == NULL || dwLength < sizeof(MEMORY_BASIC_INFORMATION_WG)) {
+        SetLastError(87);
+        return 0;
+    }
+    lpBuffer->BaseAddress = (void *)lpAddress;
+    lpBuffer->AllocationBase = (void *)lpAddress;
+    lpBuffer->AllocationProtect = 0x04;
+    lpBuffer->RegionSize = 4096;
+    lpBuffer->State = 0x1000;
+    lpBuffer->Protect = 0x04;
+    lpBuffer->Type = 0x20000;
+    return sizeof(MEMORY_BASIC_INFORMATION_WG);
+}
+
+void ExitProcess(UINT uExitCode){
+    exit((int)uExitCode);
+}
