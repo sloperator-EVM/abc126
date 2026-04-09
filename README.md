@@ -22,13 +22,6 @@ WINRUN_DEBUG=1 ./build/winrun path/to/app.exe
 
 `./scripts/install.sh` auto-detects Arch Linux and installs required dependencies via `pacman` before building.
 
-## NixOS / nix-shell
-
-```bash
-nix-shell
-./scripts/install.sh
-```
-
 ## WinAPI shim integration (`.wg`)
 
 Place your WinAPI implementation in `.wg/*.c`, for example:
@@ -42,16 +35,6 @@ Runtime lookup order:
 
 1. `WINRUN_WINAPI_LIB` (explicit override)
 2. `./lib/libwinapi.so`
-3. `./.wg/libwinapi.so`
-4. `./build/lib/libwinapi.so`
-
-## What was tightened in this revision
-
-- stricter PE header/size validation to reject malformed images early,
-- safer mapped-memory RVA access helpers,
-- relocation/import parsing bounds checks,
-- TLS callback address handling with VA/RVA safety,
-- better installer portability and deterministic build behavior.
 
 ## Import resolution behavior
 

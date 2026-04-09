@@ -3,11 +3,16 @@
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <errno.h>
+#include <sys/types.h>
+#include <sys/syscall.h>
 #include "absMove.h"
 #include "keyboard.h"
 #include "getKeyState.h"
 
 bool is_initilized = false;
+static __thread DWORD g_last_error = 0;
 
 
 typedef struct {
@@ -122,7 +127,7 @@ UINT SendInput(UINT cInputs, INPUT inputs[], int cbSize){
                 
             case (INPUT_KEYBOARD):
                 bool is_pressed = 0;
-                if (input.ki.dwFlags == NULL){
+                if (input.ki.dwFlags == 0){
                     is_pressed = 1;
                 }
                 emit(EV_KEY, winapi_to_linux_key(input.ki.wVk), is_pressed);
@@ -228,3 +233,50 @@ void keybd_event(BYTE bVk, BYTE bScan, BYTE dwFlags, ULONG_PTR dwExtraInfo){
     SendInput(1, inps, sizeof(INPUT));
 }
 
+DWORD GetLastError(void){
+    return g_last_error;
+}
+
+void SetLastError(DWORD error){
+    g_last_error = error;
+}
+
+void Sleep(DWORD dwMilliseconds){
+    struct timespec req = {
+        .tv_sec = (time_t)(dwMilliseconds / 1000),
+        .tv_nsec = (long)((dwMilliseconds % 1000) * 1000000UL),
+    };
+    while (nanosleep(&req, &req) != 0 && errno == EINTR) {
+    }
+}
+
+DWORD GetTickCount(void){
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0;
+    }
+    uint64_t ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    return (DWORD)ms;
+}
+
+DWORD GetCurrentProcessId(void){
+    return (DWORD)getpid();
+}
+
+DWORD GetCurrentThreadId(void){
+#ifdef SYS_gettid
+    return (DWORD)syscall(SYS_gettid);
+#else
+    return (DWORD)getpid();
+#endif
+}
+
+BOOL Beep(DWORD dwFreq, DWORD dwDuration){
+    (void)dwFreq;
+    Sleep(dwDuration);
+    return 1;
+}
+
+void ExitProcess(UINT uExitCode){
+    exit((int)uExitCode);
+}
