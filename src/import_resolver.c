@@ -13,6 +13,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
+#include <ctype.h>
 
 #if defined(__x86_64__)
 #define WINRUN_MS_ABI __attribute__((ms_abi))
@@ -270,20 +271,121 @@ static void *bridge_sysv_symbol(const char *name, void *fn) {
     return fn;
 }
 
-static void *resolve_symbol(import_resolver *resolver, const char *dll, const char *name) {
-    (void)dll;
+typedef struct {
+    char dll[64];
+    void *handle;
+} dll_cache_entry;
 
+static dll_cache_entry g_dll_cache[16];
+static size_t g_dll_cache_size = 0;
+
+static bool maybe_get_cached_dll(const char *dll, void **out_handle) {
+    for (size_t i = 0; i < g_dll_cache_size; ++i) {
+        if (strcmp(g_dll_cache[i].dll, dll) == 0) {
+            *out_handle = g_dll_cache[i].handle;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void cache_dll_handle(const char *dll, void *handle) {
+    if (g_dll_cache_size >= (sizeof(g_dll_cache) / sizeof(g_dll_cache[0]))) {
+        return;
+    }
+    snprintf(g_dll_cache[g_dll_cache_size].dll, sizeof(g_dll_cache[g_dll_cache_size].dll), "%s", dll);
+    g_dll_cache[g_dll_cache_size].handle = handle;
+    ++g_dll_cache_size;
+}
+
+static void normalize_dll_name(const char *dll, char *out, size_t out_size) {
+    size_t j = 0;
+    for (size_t i = 0; dll[i] != '\0' && j + 1 < out_size; ++i) {
+        unsigned char ch = (unsigned char)dll[i];
+        if (ch == '.') {
+            break;
+        }
+        out[j++] = (char)tolower(ch);
+    }
+    out[j] = '\0';
+}
+
+static void *open_compatible_dll(const char *dll) {
+    void *handle = NULL;
+    if (maybe_get_cached_dll(dll, &handle)) {
+        return handle;
+    }
+
+    char base[64];
+    normalize_dll_name(dll, base, sizeof(base));
+    if (base[0] == '\0') {
+        cache_dll_handle(dll, NULL);
+        return NULL;
+    }
+
+    char candidate[96];
+    snprintf(candidate, sizeof(candidate), "lib%s.so", base);
+    handle = dlopen(candidate, RTLD_NOW | RTLD_LOCAL);
+
+    cache_dll_handle(dll, handle);
+    return handle;
+}
+
+static void *lookup_symbol_candidates(void *handle, const char *name) {
+    if (!handle || !name || name[0] == '\0') {
+        return NULL;
+    }
+
+    void *fn = dlsym(handle, name);
+    if (fn) {
+        return fn;
+    }
+
+    if (name[0] == '_') {
+        fn = dlsym(handle, name + 1);
+        if (fn) {
+            return fn;
+        }
+    } else {
+        char prefixed[256];
+        if (snprintf(prefixed, sizeof(prefixed), "_%s", name) > 0) {
+            fn = dlsym(handle, prefixed);
+            if (fn) {
+                return fn;
+            }
+        }
+    }
+
+    return NULL;
+}
+
+static void *resolve_symbol(import_resolver *resolver, const char *dll, const char *name) {
     void *builtin = resolve_builtin_symbol(name);
     if (builtin) {
         return builtin;
     }
 
     if (resolver->default_winapi_lib) {
-        void *fn = dlsym(resolver->default_winapi_lib, name);
+        void *fn = lookup_symbol_candidates(resolver->default_winapi_lib, name);
         if (fn) {
             void *bridged = bridge_sysv_symbol(name, fn);
             return bridged ? bridged : fn;
         }
+    }
+
+    void *dll_handle = open_compatible_dll(dll);
+    if (dll_handle) {
+        void *fn = lookup_symbol_candidates(dll_handle, name);
+        if (fn) {
+            void *bridged = bridge_sysv_symbol(name, fn);
+            return bridged ? bridged : fn;
+        }
+    }
+
+    void *default_fn = lookup_symbol_candidates(RTLD_DEFAULT, name);
+    if (default_fn) {
+        void *bridged = bridge_sysv_symbol(name, default_fn);
+        return bridged ? bridged : default_fn;
     }
 
     return NULL;
