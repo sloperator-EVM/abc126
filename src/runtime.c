@@ -19,6 +19,12 @@
 #endif
 
 int initialize_tls(const pe_image *image, mapped_image *mapped) {
+    const char *enable_tls_callbacks = getenv("WINRUN_ENABLE_TLS_CALLBACKS");
+    if (!enable_tls_callbacks || enable_tls_callbacks[0] == '\0' ||
+        strcmp(enable_tls_callbacks, "0") == 0) {
+        return 0;
+    }
+
     pe_data_directory tls_dir = image->data_directories[IMAGE_DIRECTORY_ENTRY_TLS];
     if (tls_dir.virtual_address == 0 || tls_dir.size == 0) {
         return 0;

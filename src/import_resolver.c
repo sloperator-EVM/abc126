@@ -279,6 +279,11 @@ typedef struct {
 static dll_cache_entry g_dll_cache[16];
 static size_t g_dll_cache_size = 0;
 
+static bool trust_system_libs_enabled(void) {
+    const char *v = getenv("WINRUN_TRUST_SYSTEM_LIBS");
+    return v && v[0] != '\0' && strcmp(v, "0") != 0;
+}
+
 static bool maybe_get_cached_dll(const char *dll, void **out_handle) {
     for (size_t i = 0; i < g_dll_cache_size; ++i) {
         if (strcmp(g_dll_cache[i].dll, dll) == 0) {
@@ -373,19 +378,21 @@ static void *resolve_symbol(import_resolver *resolver, const char *dll, const ch
         }
     }
 
-    void *dll_handle = open_compatible_dll(dll);
-    if (dll_handle) {
-        void *fn = lookup_symbol_candidates(dll_handle, name);
-        if (fn) {
-            void *bridged = bridge_sysv_symbol(name, fn);
-            return bridged ? bridged : fn;
+    if (trust_system_libs_enabled()) {
+        void *dll_handle = open_compatible_dll(dll);
+        if (dll_handle) {
+            void *fn = lookup_symbol_candidates(dll_handle, name);
+            if (fn) {
+                void *bridged = bridge_sysv_symbol(name, fn);
+                return bridged ? bridged : fn;
+            }
         }
-    }
 
-    void *default_fn = lookup_symbol_candidates(RTLD_DEFAULT, name);
-    if (default_fn) {
-        void *bridged = bridge_sysv_symbol(name, default_fn);
-        return bridged ? bridged : default_fn;
+        void *default_fn = lookup_symbol_candidates(RTLD_DEFAULT, name);
+        if (default_fn) {
+            void *bridged = bridge_sysv_symbol(name, default_fn);
+            return bridged ? bridged : default_fn;
+        }
     }
 
     return NULL;
