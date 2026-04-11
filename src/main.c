@@ -27,6 +27,15 @@ static void warn_if_missing_runtime_env(bool debug) {
     }
 
     if (geteuid() == 0) {
+        const char *sudo_uid = getenv("SUDO_UID");
+        if (sudo_uid && sudo_uid[0] != '\0') {
+            char guessed_runtime[128];
+            snprintf(guessed_runtime, sizeof(guessed_runtime), "/run/user/%s", sudo_uid);
+            if (access(guessed_runtime, F_OK) == 0 && setenv("XDG_RUNTIME_DIR", guessed_runtime, 1) == 0) {
+                fprintf(stderr, "winrun: using inferred XDG_RUNTIME_DIR=%s from SUDO_UID\n", guessed_runtime);
+                return;
+            }
+        }
         fprintf(stderr,
                 "winrun: XDG_RUNTIME_DIR is not set for root.\n"
                 "hint: avoid sudo for GUI input injection, or preserve desktop vars:\n"
