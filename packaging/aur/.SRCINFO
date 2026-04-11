@@ -1,0 +1,20 @@
+pkgbase = winrun-git
+	pkgdesc = Experimental Windows PE loader for Linux with optional WinAPI shim
+	pkgver = 0.1.0.r0.g0000000
+	pkgrel = 1
+	url = https://example.com/winrun
+	arch = x86_64
+	license = custom
+	makedepends = cmake
+	makedepends = git
+	makedepends = pkgconf
+	depends = glibc
+	optdepends = wayland: Wayland runtime used by shim backend
+	optdepends = libinput: input backend for shim cursor/input support
+	optdepends = libudev.so: udev integration for input backend
+	provides = winrun
+	conflicts = winrun
+	source = winrun-git::git+https://example.com/winrun.git
+	sha256sums = SKIP
+
+pkgname = winrun-git

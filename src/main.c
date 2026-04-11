@@ -17,6 +17,17 @@ static const char *resolve_winapi_lib_path(void) {
     if (env_path && env_path[0] != '\0') {
         return env_path;
     }
+
+    static const char *candidates[] = {
+        "./lib/libwinapi.so",
+        "/usr/lib/winrun/libwinapi.so",
+        "/usr/lib/libwinapi.so",
+    };
+    for (size_t i = 0; i < (sizeof(candidates) / sizeof(candidates[0])); ++i) {
+        if (access(candidates[i], R_OK) == 0) {
+            return candidates[i];
+        }
+    }
     return "./lib/libwinapi.so";
 }
 

@@ -1,0 +1,36 @@
+# Maintainer: TODO <you@example.com>
+pkgname=winrun-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='Experimental Windows PE loader for Linux with optional WinAPI shim'
+arch=('x86_64')
+url='https://example.com/winrun'
+license=('custom')
+depends=('glibc')
+makedepends=('cmake' 'git' 'pkgconf')
+optdepends=(
+  'wayland: Wayland runtime used by shim backend'
+  'libinput: input backend for shim cursor/input support'
+  'libudev.so: udev integration for input backend'
+)
+provides=('winrun')
+conflicts=('winrun')
+source=("$pkgname::git+https://example.com/winrun.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/$pkgname"
+  printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cmake -S "$srcdir/$pkgname" -B "$srcdir/$pkgname/build" -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$srcdir/$pkgname/build"
+}
+
+package() {
+  cmake --install "$srcdir/$pkgname/build" --prefix /usr --destdir "$pkgdir"
+
+  # If shim wasn't built in this environment, installation still succeeds
+  # with loader + man page only.
+}
