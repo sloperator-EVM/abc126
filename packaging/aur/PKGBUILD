@@ -15,7 +15,7 @@ provides=('winrun')
 conflicts=('winrun')
 install='winrun.install'
 
-_upstream='https://github.com/REPLACE_WITH_YOUR_UPSTREAM/winrun.git'
+_upstream="${WINRUN_UPSTREAM:-https://github.com/REPLACE_WITH_YOUR_UPSTREAM/winrun.git}"
 source=("$pkgname::git+${_upstream}")
 sha256sums=('SKIP')
 

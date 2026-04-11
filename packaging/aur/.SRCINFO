@@ -3,6 +3,7 @@ pkgbase = winrun-git
 	pkgver = 0.1.0.r0.g0000000
 	pkgrel = 1
 	url = https://github.com/REPLACE_WITH_YOUR_UPSTREAM/winrun
+	install = winrun.install
 	arch = x86_64
 	license = custom
 	makedepends = cmake
@@ -15,7 +16,6 @@ pkgbase = winrun-git
 	optdepends = linux: provides /dev/uinput via uinput module
 	provides = winrun
 	conflicts = winrun
-	install = winrun.install
 	source = winrun-git::git+https://github.com/REPLACE_WITH_YOUR_UPSTREAM/winrun.git
 	sha256sums = SKIP
 
