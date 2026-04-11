@@ -20,6 +20,26 @@ static const char *resolve_winapi_lib_path(void) {
     return "./lib/libwinapi.so";
 }
 
+static void warn_if_missing_runtime_env(bool debug) {
+    const char *xdg_runtime = getenv("XDG_RUNTIME_DIR");
+    if (xdg_runtime && xdg_runtime[0] != '\0') {
+        return;
+    }
+
+    if (geteuid() == 0) {
+        fprintf(stderr,
+                "winrun: XDG_RUNTIME_DIR is not set for root.\n"
+                "hint: avoid sudo for GUI input injection, or preserve desktop vars:\n"
+                "      sudo --preserve-env=XDG_RUNTIME_DIR,WAYLAND_DISPLAY,DISPLAY,DBUS_SESSION_BUS_ADDRESS ...\n");
+        return;
+    }
+
+    if (debug) {
+        fprintf(stderr,
+                "winrun: XDG_RUNTIME_DIR is not set; desktop input backends may be unavailable in this session\n");
+    }
+}
+
 static char *normalize_windows_exe_path(const char *raw_path) {
     size_t len = strlen(raw_path);
     char *normalized = malloc(len + 1);
@@ -48,6 +68,7 @@ int main(int argc, char **argv) {
 
     bool debug = env_debug_enabled();
     install_signal_handlers(debug);
+    warn_if_missing_runtime_env(debug);
 
     char *exe_path = normalize_windows_exe_path(argv[1]);
     if (!exe_path) {
