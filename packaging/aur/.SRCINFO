@@ -1,6 +1,6 @@
 pkgbase = winrun-git
 	pkgdesc = Experimental Windows PE loader for Linux
-	pkgver = 0.1.0.r0.g0000000
+	pkgver = 0.1.0.r96.g5c5d193
 	pkgrel = 1
 	url = https://github.com/REPLACE_WITH_YOUR_UPSTREAM/winrun
 	install = winrun.install
