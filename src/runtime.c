@@ -19,8 +19,63 @@
 #endif
 
 int initialize_tls(const pe_image *image, mapped_image *mapped) {
-    (void)image;
-    (void)mapped;
+    const char *enable_tls_callbacks = getenv("WINRUN_ENABLE_TLS_CALLBACKS");
+    if (!enable_tls_callbacks || enable_tls_callbacks[0] == '\0' ||
+        strcmp(enable_tls_callbacks, "0") == 0) {
+        return 0;
+    }
+
+    pe_data_directory tls_dir = image->data_directories[IMAGE_DIRECTORY_ENTRY_TLS];
+    if (tls_dir.virtual_address == 0 || tls_dir.size == 0) {
+        return 0;
+    }
+
+    const uint32_t dll_process_attach = 1;
+
+    if (image->is_pe64) {
+        pe_tls_directory64 *tls = mapped_rva_to_ptr(mapped, tls_dir.virtual_address, sizeof(*tls));
+        uint64_t callbacks_va = tls->address_of_callbacks;
+        if (callbacks_va == 0) {
+            return 0;
+        }
+
+        if (callbacks_va < mapped->actual_base) {
+            return -EINVAL;
+        }
+        uint64_t callbacks_rva = callbacks_va - mapped->actual_base;
+        uint64_t *callbacks = mapped_rva_to_ptr(mapped, (uint32_t)callbacks_rva, sizeof(uint64_t));
+        for (; *callbacks != 0; ++callbacks) {
+            if (*callbacks < mapped->actual_base) {
+                return -EINVAL;
+            }
+            uint8_t *cb_ptr = mapped->base + (uint64_t)(*callbacks - mapped->actual_base);
+            void (WINRUN_MS_ABI *tls_cb)(void *, uint32_t, void *) =
+                (void (WINRUN_MS_ABI *)(void *, uint32_t, void *))(uintptr_t)cb_ptr;
+            tls_cb((void *)(uintptr_t)mapped->actual_base, dll_process_attach, NULL);
+        }
+    } else {
+        pe_tls_directory32 *tls = mapped_rva_to_ptr(mapped, tls_dir.virtual_address, sizeof(*tls));
+        uint32_t callbacks_va = tls->address_of_callbacks;
+        if (callbacks_va == 0) {
+            return 0;
+        }
+
+        if ((uint64_t)callbacks_va < mapped->actual_base) {
+            return -EINVAL;
+        }
+        uint32_t callbacks_rva = callbacks_va - (uint32_t)mapped->actual_base;
+        uint32_t *callbacks = mapped_rva_to_ptr(mapped, callbacks_rva, sizeof(uint32_t));
+        for (; *callbacks != 0; ++callbacks) {
+            if ((uint64_t)(*callbacks) < mapped->actual_base) {
+                return -EINVAL;
+            }
+            uint8_t *cb_ptr = mapped->base + (uint32_t)(*callbacks - (uint32_t)mapped->actual_base);
+            void (WINRUN_MS_ABI *tls_cb)(void *, uint32_t, void *) =
+                (void (WINRUN_MS_ABI *)(void *, uint32_t, void *))(uintptr_t)cb_ptr;
+            tls_cb((void *)(uintptr_t)mapped->actual_base, dll_process_attach, NULL);
+        }
+    }
+
     return 0;
 }
 

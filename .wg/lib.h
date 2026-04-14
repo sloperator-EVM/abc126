@@ -64,10 +64,11 @@ void WG_API MAIN_INIT(){
     if (access("/dev/uinput", W_OK) != 0) {
         g_input_backend_available = false;
         if (!g_input_backend_warned) {
-            const char *debug = getenv("WINRUN_DEBUG");
-            if (debug && debug[0] != '\0' && strcmp(debug, "0") != 0) {
-                fprintf(stderr, "winrun: /dev/uinput unavailable; using in-memory cursor fallback (no real cursor movement)\n");
-            }
+            fprintf(stderr,
+                    "winrun: /dev/uinput is not writable; using in-memory cursor fallback (no real cursor movement)\n"
+                    "hint: load uinput and grant access, e.g.:\n"
+                    "      sudo modprobe uinput\n"
+                    "      sudo usermod -aG input $USER  # then re-login\n");
             g_input_backend_warned = true;
         }
         return;

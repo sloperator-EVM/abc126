@@ -17,7 +17,47 @@ static const char *resolve_winapi_lib_path(void) {
     if (env_path && env_path[0] != '\0') {
         return env_path;
     }
+
+    static const char *candidates[] = {
+        "./lib/libwinapi.so",
+        "/usr/lib/winrun/libwinapi.so",
+        "/usr/lib/libwinapi.so",
+    };
+    for (size_t i = 0; i < (sizeof(candidates) / sizeof(candidates[0])); ++i) {
+        if (access(candidates[i], R_OK) == 0) {
+            return candidates[i];
+        }
+    }
     return "./lib/libwinapi.so";
+}
+
+static void warn_if_missing_runtime_env(bool debug) {
+    const char *xdg_runtime = getenv("XDG_RUNTIME_DIR");
+    if (xdg_runtime && xdg_runtime[0] != '\0') {
+        return;
+    }
+
+    if (geteuid() == 0) {
+        const char *sudo_uid = getenv("SUDO_UID");
+        if (sudo_uid && sudo_uid[0] != '\0') {
+            char guessed_runtime[128];
+            snprintf(guessed_runtime, sizeof(guessed_runtime), "/run/user/%s", sudo_uid);
+            if (access(guessed_runtime, F_OK) == 0 && setenv("XDG_RUNTIME_DIR", guessed_runtime, 1) == 0) {
+                fprintf(stderr, "winrun: using inferred XDG_RUNTIME_DIR=%s from SUDO_UID\n", guessed_runtime);
+                return;
+            }
+        }
+        fprintf(stderr,
+                "winrun: XDG_RUNTIME_DIR is not set for root.\n"
+                "hint: avoid sudo for GUI input injection, or preserve desktop vars:\n"
+                "      sudo --preserve-env=XDG_RUNTIME_DIR,WAYLAND_DISPLAY,DISPLAY,DBUS_SESSION_BUS_ADDRESS ...\n");
+        return;
+    }
+
+    if (debug) {
+        fprintf(stderr,
+                "winrun: XDG_RUNTIME_DIR is not set; desktop input backends may be unavailable in this session\n");
+    }
 }
 
 static char *normalize_windows_exe_path(const char *raw_path) {
@@ -48,6 +88,7 @@ int main(int argc, char **argv) {
 
     bool debug = env_debug_enabled();
     install_signal_handlers(debug);
+    warn_if_missing_runtime_env(debug);
 
     char *exe_path = normalize_windows_exe_path(argv[1]);
     if (!exe_path) {

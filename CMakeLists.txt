@@ -16,6 +16,8 @@ add_executable(winrun
 
 target_include_directories(winrun PRIVATE include)
 target_link_libraries(winrun PRIVATE dl)
+install(TARGETS winrun RUNTIME DESTINATION bin)
+install(FILES docs/man/winrun.1 DESTINATION share/man/man1)
 
 if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(winrun PRIVATE -Wall -Wextra -Wpedantic)
@@ -51,6 +53,7 @@ if (WG_SOURCES)
             ${LIBUDEV_INCLUDE_DIRS}
         )
         target_link_libraries(winapi PRIVATE ${WAYLAND_CLIENT_LIBRARIES} ${LIBINPUT_LIBRARIES} ${LIBUDEV_LIBRARIES} pthread)
+        install(TARGETS winapi LIBRARY DESTINATION lib/winrun)
         target_compile_options(winapi PRIVATE ${WAYLAND_CLIENT_CFLAGS_OTHER} ${LIBINPUT_CFLAGS_OTHER} ${LIBUDEV_CFLAGS_OTHER})
         if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
             target_compile_options(winapi PRIVATE -Wall -Wextra -Wpedantic -Wno-unused-parameter -Wno-sign-compare)

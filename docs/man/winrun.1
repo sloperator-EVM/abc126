@@ -1,0 +1,65 @@
+.TH WINRUN 1 "April 2026" "winrun" "User Commands"
+.SH NAME
+winrun \- run selected Windows PE executables on Linux
+.SH SYNOPSIS
+.B winrun
+.I executable.exe
+.RI [ args ... ]
+.SH DESCRIPTION
+.B winrun
+maps a PE image, resolves imports, applies relocations, and transfers control
+to the PE entry point.
+
+Compatibility is experimental and depends on available shim symbols and host
+input/desktop environment.
+.SH ENVIRONMENT
+.TP
+.B WINRUN_DEBUG
+Enable verbose diagnostics when set to a non-zero value.
+.TP
+.B WINRUN_WINAPI_LIB
+Path to WinAPI shim shared library.
+Default probe order:
+.B ./lib/libwinapi.so,
+.B /usr/lib/winrun/libwinapi.so,
+.B /usr/lib/libwinapi.so.
+.TP
+.B WINRUN_ENABLE_TLS_CALLBACKS
+Enable PE TLS callbacks before entrypoint handoff (experimental).
+.TP
+.B WINRUN_TRUST_SYSTEM_LIBS
+Allow additional system-library import probing (experimental).
+.TP
+.B XDG_RUNTIME_DIR
+Runtime directory used by Wayland-dependent shim components.
+.SH EXAMPLES
+.TP
+Run with debug logging:
+.B WINRUN_DEBUG=1 winrun /path/to/app.exe
+.TP
+Run with explicit shim:
+.B WINRUN_WINAPI_LIB=/usr/lib/winrun/libwinapi.so winrun /path/to/app.exe
+.TP
+Run under sudo while preserving desktop/session vars:
+.B sudo --preserve-env=XDG_RUNTIME_DIR,WAYLAND_DISPLAY,DISPLAY,DBUS_SESSION_BUS_ADDRESS winrun /path/to/app.exe
+.SH NOTES
+For real cursor injection, access to
+.B /dev/uinput
+is required. Without it, shim cursor operations fall back to in-memory state.
+.SH FILES
+.TP
+.B /usr/bin/winrun
+Main binary.
+.TP
+.B /usr/lib/winrun/libwinapi.so
+Preferred installed shim path.
+.TP
+.B /usr/share/man/man1/winrun.1
+This manual page.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B non-zero
+Loader or target program failure.
