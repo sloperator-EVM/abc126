@@ -61,9 +61,15 @@ int map_pe_image(const pe_image *image, mapped_image *mapped) {
     for (uint16_t i = 0; i < image->section_count; ++i) {
         const pe_section_header *sec = &image->sections[i];
         size_t sec_mem_size = sec->virtual_size ? sec->virtual_size : sec->size_of_raw_data;
+        if ((uint64_t)sec->virtual_address + sec_mem_size > mapped->size) {
+            return -EINVAL;
+        }
         uint8_t *dest = mapped->base + sec->virtual_address;
 
         if (sec->size_of_raw_data > 0) {
+            if ((size_t)sec->pointer_to_raw_data + sec->size_of_raw_data > image->file_size) {
+                return -EINVAL;
+            }
             size_t copy_size = sec->size_of_raw_data > sec_mem_size ? sec_mem_size : sec->size_of_raw_data;
             memcpy(dest, image->file_data + sec->pointer_to_raw_data, copy_size);
         }

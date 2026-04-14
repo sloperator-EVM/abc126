@@ -70,6 +70,10 @@ int pe_parse_image(const char *path, pe_image *out_image) {
     out_image->nt_headers = (uint8_t *)prefix;
 
     uint8_t *optional_header_ptr = (uint8_t *)(prefix + 1);
+    if ((size_t)(optional_header_ptr - out_image->file_data) + prefix->file_header.size_of_optional_header > out_image->file_size) {
+        rc = -EINVAL;
+        goto fail;
+    }
     uint16_t magic = *(uint16_t *)optional_header_ptr;
     if (magic == PE32_PLUS_MAGIC) {
         pe_optional_header64 *opt = (pe_optional_header64 *)optional_header_ptr;
@@ -95,6 +99,10 @@ int pe_parse_image(const char *path, pe_image *out_image) {
     }
 
     uint8_t *section_base = optional_header_ptr + prefix->file_header.size_of_optional_header;
+    if ((size_t)(section_base - out_image->file_data) + (size_t)out_image->section_count * sizeof(pe_section_header) > out_image->file_size) {
+        rc = -EINVAL;
+        goto fail;
+    }
     out_image->sections = (pe_section_header *)section_base;
     return 0;
 

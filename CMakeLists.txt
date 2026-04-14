@@ -4,6 +4,8 @@ project(winrun C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+file(GLOB WINRUN_BUILTIN_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/builtins/*.c")
+
 add_executable(winrun
     src/main.c
     src/pe_parser.c
@@ -11,7 +13,10 @@ add_executable(winrun
     src/relocations.c
     src/import_resolver.c
     src/runtime.c
+    src/runtime_state.c
     src/signals.c
+    src/log.c
+    ${WINRUN_BUILTIN_SOURCES}
 )
 
 target_include_directories(winrun PRIVATE include)

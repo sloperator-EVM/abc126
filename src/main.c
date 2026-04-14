@@ -1,11 +1,20 @@
 #include "winrun/loader.h"
 
+#include "winrun/log.h"
+
 #include <dlfcn.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+typedef struct {
+    char *exe_path;
+    pe_image image;
+    mapped_image mapped;
+    void *winapi;
+} loader_context;
 
 static bool env_debug_enabled(void) {
     const char *debug = getenv("WINRUN_DEBUG");
@@ -43,20 +52,16 @@ static void warn_if_missing_runtime_env(bool debug) {
             char guessed_runtime[128];
             snprintf(guessed_runtime, sizeof(guessed_runtime), "/run/user/%s", sudo_uid);
             if (access(guessed_runtime, F_OK) == 0 && setenv("XDG_RUNTIME_DIR", guessed_runtime, 1) == 0) {
-                fprintf(stderr, "winrun: using inferred XDG_RUNTIME_DIR=%s from SUDO_UID\n", guessed_runtime);
+                log_warn("using inferred XDG_RUNTIME_DIR=%s from SUDO_UID", guessed_runtime);
                 return;
             }
         }
-        fprintf(stderr,
-                "winrun: XDG_RUNTIME_DIR is not set for root.\n"
-                "hint: avoid sudo for GUI input injection, or preserve desktop vars:\n"
-                "      sudo --preserve-env=XDG_RUNTIME_DIR,WAYLAND_DISPLAY,DISPLAY,DBUS_SESSION_BUS_ADDRESS ...\n");
+        log_warn("XDG_RUNTIME_DIR is not set for root. Preserve desktop vars when using sudo.");
         return;
     }
 
     if (debug) {
-        fprintf(stderr,
-                "winrun: XDG_RUNTIME_DIR is not set; desktop input backends may be unavailable in this session\n");
+        log_warn("XDG_RUNTIME_DIR is not set; desktop input backends may be unavailable");
     }
 }
 
@@ -80,6 +85,19 @@ static char *normalize_windows_exe_path(const char *raw_path) {
     return normalized;
 }
 
+static void cleanup(loader_context *ctx) {
+    if (ctx->mapped.base) {
+        unmap_pe_image(&ctx->mapped);
+    }
+    if (ctx->image.file_data) {
+        pe_destroy_image(&ctx->image);
+    }
+    if (ctx->winapi) {
+        dlclose(ctx->winapi);
+    }
+    free(ctx->exe_path);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: %s <windows-exe> [args...]\n", argv[0]);
@@ -87,104 +105,75 @@ int main(int argc, char **argv) {
     }
 
     bool debug = env_debug_enabled();
+    log_set_debug(debug);
     install_signal_handlers(debug);
     warn_if_missing_runtime_env(debug);
 
-    char *exe_path = normalize_windows_exe_path(argv[1]);
-    if (!exe_path) {
-        fprintf(stderr, "out of memory while preparing executable path\n");
+    loader_context ctx = {0};
+    ctx.exe_path = normalize_windows_exe_path(argv[1]);
+    if (!ctx.exe_path) {
+        log_error("out of memory while preparing executable path");
         return 1;
     }
 
-    pe_image image;
-    int rc = pe_parse_image(exe_path, &image);
+    int rc = pe_parse_image(ctx.exe_path, &ctx.image);
     if (rc != 0) {
-        fprintf(stderr, "failed to parse PE image '%s' (rc=%d)\n", exe_path, rc);
-        free(exe_path);
+        log_error("failed to parse PE image '%s' (rc=%d)", ctx.exe_path, rc);
+        cleanup(&ctx);
         return 1;
     }
 
-    mapped_image mapped;
-    rc = map_pe_image(&image, &mapped);
+    rc = map_pe_image(&ctx.image, &ctx.mapped);
     if (rc != 0) {
-        fprintf(stderr, "failed to map image (rc=%d)\n", rc);
-        pe_destroy_image(&image);
-        free(exe_path);
+        log_error("failed to map image (rc=%d)", rc);
+        cleanup(&ctx);
         return 1;
     }
 
-    rc = apply_relocations(&image, &mapped);
-    if (rc != 0 && mapped.actual_base != mapped.preferred_base) {
-        fprintf(stderr, "failed to apply relocations (rc=%d)\n", rc);
-        unmap_pe_image(&mapped);
-        pe_destroy_image(&image);
-        free(exe_path);
+    rc = apply_relocations(&ctx.image, &ctx.mapped);
+    if (rc != 0 && ctx.mapped.actual_base != ctx.mapped.preferred_base) {
+        log_error("failed to apply relocations (rc=%d)", rc);
+        cleanup(&ctx);
         return 1;
     }
 
     const char *winapi_lib_path = resolve_winapi_lib_path();
-    void *winapi = dlopen(winapi_lib_path, RTLD_NOW | RTLD_LOCAL);
-    if (!winapi) {
-        fprintf(stderr, "failed to load WinAPI library '%s': %s\n", winapi_lib_path, dlerror());
-        unmap_pe_image(&mapped);
-        pe_destroy_image(&image);
-        free(exe_path);
+    ctx.winapi = dlopen(winapi_lib_path, RTLD_NOW | RTLD_LOCAL);
+    if (!ctx.winapi) {
+        log_error("failed to load WinAPI library '%s': %s", winapi_lib_path, dlerror());
+        cleanup(&ctx);
         return 1;
     }
-    if (debug) {
-        fprintf(stderr, "winrun: loaded WinAPI shim from %s\n", winapi_lib_path);
-    }
+    log_debug("loaded WinAPI shim from %s", winapi_lib_path);
 
     set_loader_runtime_args(argc - 1, &argv[1]);
 
     import_resolver resolver = {
-        .default_winapi_lib = winapi,
+        .default_winapi_lib = ctx.winapi,
         .debug = debug,
     };
 
-    rc = resolve_imports(&image, &mapped, &resolver);
+    rc = resolve_imports(&ctx.image, &ctx.mapped, &resolver);
     if (rc != 0) {
-        unmap_pe_image(&mapped);
-        pe_destroy_image(&image);
-        if (winapi) {
-            dlclose(winapi);
-        }
-        free(exe_path);
+        cleanup(&ctx);
         return 1;
     }
 
-    rc = initialize_tls(&image, &mapped);
+    rc = initialize_tls(&ctx.image, &ctx.mapped);
     if (rc != 0) {
-        fprintf(stderr, "failed to initialize TLS (rc=%d)\n", rc);
-        unmap_pe_image(&mapped);
-        pe_destroy_image(&image);
-        if (winapi) {
-            dlclose(winapi);
-        }
-        free(exe_path);
+        log_error("failed to initialize TLS (rc=%d)", rc);
+        cleanup(&ctx);
         return 1;
     }
 
-    rc = protect_pe_image_sections(&image, &mapped);
+    rc = protect_pe_image_sections(&ctx.image, &ctx.mapped);
     if (rc != 0) {
-        fprintf(stderr, "failed to apply section protections (rc=%d)\n", rc);
-        unmap_pe_image(&mapped);
-        pe_destroy_image(&image);
-        if (winapi) {
-            dlclose(winapi);
-        }
-        free(exe_path);
+        log_error("failed to apply section protections (rc=%d)", rc);
+        cleanup(&ctx);
         return 1;
     }
 
-    int app_rc = execute_entry_point(&image, &mapped, argc - 1, &argv[1]);
-
-    unmap_pe_image(&mapped);
-    pe_destroy_image(&image);
-    if (winapi) {
-        dlclose(winapi);
-    }
-    free(exe_path);
-
+    int app_rc = execute_entry_point(&ctx.image, &ctx.mapped, argc - 1, &argv[1]);
+    cleanup(&ctx);
     return app_rc;
 }
