@@ -19,25 +19,6 @@ require_tool() {
   fi
 }
 
-install_archlinux_deps_if_available() {
-  if [[ -f /etc/arch-release ]] && command -v pacman >/dev/null 2>&1; then
-    log "detected Arch Linux; installing build dependencies via pacman"
-    local pacman_cmd=(pacman)
-    if [[ "${EUID}" -ne 0 ]]; then
-      require_tool sudo
-      pacman_cmd=(sudo pacman)
-    fi
-    "${pacman_cmd[@]}" -Sy --needed --noconfirm \
-      base-devel \
-      cmake \
-      gcc \
-      pkgconf \
-      wayland \
-      wayland-protocols \
-      libinput
-  fi
-}
-
 jobs() {
   if command -v nproc >/dev/null 2>&1; then
     nproc
@@ -47,7 +28,6 @@ jobs() {
 }
 
 log "checking required tools"
-install_archlinux_deps_if_available
 require_tool cmake
 require_tool "${CC_BIN}"
 
