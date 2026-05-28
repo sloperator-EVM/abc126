@@ -2,6 +2,7 @@
 
 void GetSystemTime(SYSTEMTIME *lpSystemTime){
     time_t rawtime;
+    
     time(&rawtime);
     struct tm *utc_time = gmtime(&rawtime);
     (*lpSystemTime).wDay = utc_time -> tm_mday;
