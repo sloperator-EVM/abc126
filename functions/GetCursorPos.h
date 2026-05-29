@@ -1,13 +1,16 @@
+#ifndef WINRUN_FUNCTION_GETCURSORPOS_H
+#define WINRUN_FUNCTION_GETCURSORPOS_H
 #include "../lib.h"
 
-bool GetCursorPos(POINT *point){
+BOOL WG_API GetCursorPos(POINT *point){
+    if (!point) {
+        SetLastError(87);
+        return 0;
+    }
     if (!is_initilized) MAIN_INIT();
-    sleep(1);
     wl_display_dispatch(display);
-    wl_display_dispatch(display);
-    wl_display_dispatch(display);
-    
     (*point).x = cursor_x;
     (*point).y = cursor_y;
     return 1;
 }
+#endif

@@ -1,10 +1,8 @@
+#ifndef WINRUN_FUNCTION_GETPHYSICALCURSORPOS_H
+#define WINRUN_FUNCTION_GETPHYSICALCURSORPOS_H
 #include "../lib.h"
 
-bool GetPhysicalCursorPos(POINT *lpPoint){
-
-    if (!is_initilized) MAIN_INIT();
-    double k = 143 / 96;
-    (*lpPoint).x = cursor_x * k;
-    (*lpPoint).y = cursor_y * k;
-    return 1;
+BOOL WG_API GetPhysicalCursorPos(POINT *lpPoint){
+    return GetCursorPos(lpPoint);
 }
+#endif
