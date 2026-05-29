@@ -1,17 +1,20 @@
+#ifndef WINRUN_FUNCTION_GETKEYBOARDSTATE_H
+#define WINRUN_FUNCTION_GETKEYBOARDSTATE_H
 #include "../lib.h"
 
-bool GetKeyboardState(PBYTE lpKeyState[256]){
-    PBYTE temp[256];
+BOOL WG_API GetKeyboardState(PBYTE lpKeyState){
+    if (!lpKeyState) {
+        SetLastError(87);
+        return 0;
+    }
+    memset(lpKeyState, 0, 256);
     for (int i = 0; i < 256; i++){
-        if (linux_to_winapi_key(i) < 256 && linux_to_winapi_key(i) >= 0){
-            temp[linux_to_winapi_key(i)] = is_button_pressed[i];
+        int vk = linux_to_winapi_key(i);
+        if (vk < 256 && vk >= 0 && is_button_pressed[i]){
+            lpKeyState[vk] = 0x80;
         }
     }
-    if (temp != current_pressed_buttons){
-        memcpy(current_keybd_state, temp, 256);
-        lpKeyState = temp;
-        return true;
-    } 
-    lpKeyState = current_keybd_state;
-    return true;
+    memcpy(current_keybd_state, lpKeyState, 256);
+    return 1;
 }
+#endif
