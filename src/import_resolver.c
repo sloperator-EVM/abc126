@@ -55,6 +55,14 @@ static void normalize_dll_name(const char *dll, char *out, size_t out_size) {
     out[j] = '\0';
 }
 
+static bool is_crt_dll(const char *dll) {
+    char base[64];
+    normalize_dll_name(dll, base, sizeof(base));
+    return strncmp(base, "api-ms-win-crt", 14) == 0 ||
+           strcmp(base, "ucrtbase") == 0 ||
+           strcmp(base, "msvcrt") == 0;
+}
+
 static void *open_compatible_dll(const char *dll) {
     void *handle = NULL;
     if (maybe_get_cached_dll(dll, &handle)) {
@@ -108,16 +116,28 @@ static void *lookup_symbol_candidates(void *handle, const char *name) {
 }
 
 static void *resolve_symbol(import_resolver *resolver, const char *dll, const char *name) {
+    bool crt_import = is_crt_dll(dll);
+
+    if (!crt_import && resolver->default_winapi_lib) {
+        void *fn = lookup_symbol_candidates(resolver->default_winapi_lib, name);
+        if (fn) {
+            if (resolver->debug) {
+                log_debug("resolved import %s!%s from libwinapi.so", dll, name);
+            }
+            return fn;
+        }
+    }
+
     void *builtin = builtin_registry_lookup(name);
     if (builtin) {
+        if (resolver->debug) {
+            log_debug("resolved import %s!%s from builtin registry", dll, name);
+        }
         return builtin;
     }
 
-    if (resolver->default_winapi_lib) {
-        void *fn = lookup_symbol_candidates(resolver->default_winapi_lib, name);
-        if (fn) {
-            return fn;
-        }
+    if (crt_import) {
+        return NULL;
     }
 
     if (trust_system_libs_enabled()) {
@@ -125,12 +145,18 @@ static void *resolve_symbol(import_resolver *resolver, const char *dll, const ch
         if (dll_handle) {
             void *fn = lookup_symbol_candidates(dll_handle, name);
             if (fn) {
+                if (resolver->debug) {
+                    log_debug("resolved import %s!%s from compatible system library", dll, name);
+                }
                 return fn;
             }
         }
 
         void *default_fn = lookup_symbol_candidates(RTLD_DEFAULT, name);
         if (default_fn) {
+            if (resolver->debug) {
+                log_debug("resolved import %s!%s from RTLD_DEFAULT", dll, name);
+            }
             return default_fn;
         }
     }
