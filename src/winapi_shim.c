@@ -1,4 +1,5 @@
 #include "winrun/abi.h"
+#include "input_backend.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -68,7 +69,6 @@ typedef struct {
     };
 } INPUT;
 
-static POINT g_cursor_pos;
 static DWORD g_last_error;
 
 DWORD WINRUN_MS_ABI GetCurrentProcessId(void) {
@@ -145,7 +145,12 @@ BOOL WINRUN_MS_ABI GetCursorPos(POINT *point) {
         SetLastError(87);
         return 0;
     }
-    *point = g_cursor_pos;
+    winrun_point backend_point;
+    if (!winrun_input_get_cursor_pos(&backend_point)) {
+        return 0;
+    }
+    point->x = backend_point.x;
+    point->y = backend_point.y;
     return 1;
 }
 
@@ -154,9 +159,7 @@ BOOL WINRUN_MS_ABI GetPhysicalCursorPos(POINT *point) {
 }
 
 BOOL WINRUN_MS_ABI SetCursorPos(int x, int y) {
-    g_cursor_pos.x = x;
-    g_cursor_pos.y = y;
-    return 1;
+    return winrun_input_set_cursor_pos(x, y);
 }
 
 BOOL WINRUN_MS_ABI ClipCursor(const RECT *rect) {
@@ -165,8 +168,7 @@ BOOL WINRUN_MS_ABI ClipCursor(const RECT *rect) {
 }
 
 short WINRUN_MS_ABI GetKeyState(int key) {
-    (void)key;
-    return 0;
+    return winrun_input_get_key_state(key);
 }
 
 BOOL WINRUN_MS_ABI GetKeyboardState(BYTE *key_state) {
@@ -174,48 +176,33 @@ BOOL WINRUN_MS_ABI GetKeyboardState(BYTE *key_state) {
         SetLastError(87);
         return 0;
     }
-    memset(key_state, 0, 256);
-    return 1;
+    return winrun_input_get_keyboard_state(key_state);
 }
 
 BOOL WINRUN_MS_ABI SetKeyboardState(const BYTE *key_state) {
-    (void)key_state;
-    return 1;
+    return winrun_input_set_keyboard_state(key_state);
 }
 
 UINT WINRUN_MS_ABI MapVirtualKeyA(UINT code, UINT map_type) {
-    (void)map_type;
-    return code;
+    return winrun_input_map_virtual_key(code, map_type);
 }
 
 int WINRUN_MS_ABI GetKeyNameTextA(LONG lparam, char *string, int size) {
-    (void)lparam;
-    if (string && size > 0) {
-        string[0] = '\0';
-    }
-    return 0;
+    return winrun_input_get_key_name_text(lparam, string, size);
 }
 
 UINT WINRUN_MS_ABI SendInput(UINT count, INPUT *inputs, int input_size) {
-    (void)input_size;
-    if (!inputs && count != 0) {
+    UINT sent = winrun_input_send(count, (const winrun_input *)inputs, input_size);
+    if (sent == 0 && count != 0) {
         SetLastError(87);
-        return 0;
     }
-    return count;
+    return sent;
 }
 
 void WINRUN_MS_ABI keybd_event(BYTE vk, BYTE scan, DWORD flags, ULONG_PTR extra_info) {
-    (void)vk;
-    (void)scan;
-    (void)flags;
-    (void)extra_info;
+    winrun_input_keybd_event(vk, scan, flags, extra_info);
 }
 
 void WINRUN_MS_ABI mouse_event(DWORD flags, DWORD dx, DWORD dy, DWORD data, ULONG_PTR extra_info) {
-    (void)flags;
-    (void)dx;
-    (void)dy;
-    (void)data;
-    (void)extra_info;
+    winrun_input_mouse_event(flags, dx, dy, data, extra_info);
 }

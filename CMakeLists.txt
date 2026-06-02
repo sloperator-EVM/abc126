@@ -14,6 +14,7 @@ set(WINRUN_SOURCES
     src/runtime_state.c
     src/signals.c
     src/log.c
+    src/input_backend.c
 )
 
 file(GLOB WINRUN_BUILTIN_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/builtins/*.c")
@@ -26,7 +27,7 @@ add_executable(winrun
 target_include_directories(winrun PRIVATE include)
 target_link_libraries(winrun PRIVATE dl)
 
-add_library(winapi SHARED src/winapi_shim.c)
+add_library(winapi SHARED src/winapi_shim.c src/input_backend.c)
 set_target_properties(winapi PROPERTIES
     OUTPUT_NAME winapi
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
