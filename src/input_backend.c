@@ -28,7 +28,6 @@
 #define WINRUN_MOUSEEVENTF_ABSOLUTE 0x8000U
 #define WINRUN_KEYEVENTF_EXTENDEDKEY 0x0001U
 #define WINRUN_KEYEVENTF_KEYUP 0x0002U
-#define WINRUN_KEYEVENTF_UNICODE 0x0004U
 #define WINRUN_KEYEVENTF_SCANCODE 0x0008U
 
 static int g_mouse_fd = -1;
@@ -218,104 +217,14 @@ int winrun_input_set_keyboard_state(const winrun_byte *state) {
     return 1;
 }
 
-static bool unicode_to_linux_key(unsigned codepoint, int *key, bool *needs_shift) {
-    *needs_shift = false;
-    if (codepoint >= 'a' && codepoint <= 'z') {
-        static const int letters[] = {
-            KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M,
-            KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
-        };
-        *key = letters[codepoint - 'a'];
-        return true;
-    }
-    if (codepoint >= 'A' && codepoint <= 'Z') {
-        static const int letters[] = {
-            KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M,
-            KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
-        };
-        *key = letters[codepoint - 'A'];
-        *needs_shift = true;
-        return true;
-    }
-    if (codepoint >= '0' && codepoint <= '9') {
-        static const int nums[] = { KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9 };
-        *key = nums[codepoint - '0'];
-        return true;
-    }
-    switch (codepoint) {
-        case ' ': *key = KEY_SPACE; return true;
-        case '\t': *key = KEY_TAB; return true;
-        case '\r':
-        case '\n': *key = KEY_ENTER; return true;
-        case '-': *key = KEY_MINUS; return true;
-        case '_': *key = KEY_MINUS; *needs_shift = true; return true;
-        case '=': *key = KEY_EQUAL; return true;
-        case '+': *key = KEY_EQUAL; *needs_shift = true; return true;
-        case '[': *key = KEY_LEFTBRACE; return true;
-        case '{': *key = KEY_LEFTBRACE; *needs_shift = true; return true;
-        case ']': *key = KEY_RIGHTBRACE; return true;
-        case '}': *key = KEY_RIGHTBRACE; *needs_shift = true; return true;
-        case '\\': *key = KEY_BACKSLASH; return true;
-        case '|': *key = KEY_BACKSLASH; *needs_shift = true; return true;
-        case ';': *key = KEY_SEMICOLON; return true;
-        case ':': *key = KEY_SEMICOLON; *needs_shift = true; return true;
-        case '\'': *key = KEY_APOSTROPHE; return true;
-        case '"': *key = KEY_APOSTROPHE; *needs_shift = true; return true;
-        case '`': *key = KEY_GRAVE; return true;
-        case '~': *key = KEY_GRAVE; *needs_shift = true; return true;
-        case ',': *key = KEY_COMMA; return true;
-        case '<': *key = KEY_COMMA; *needs_shift = true; return true;
-        case '.': *key = KEY_DOT; return true;
-        case '>': *key = KEY_DOT; *needs_shift = true; return true;
-        case '/': *key = KEY_SLASH; return true;
-        case '?': *key = KEY_SLASH; *needs_shift = true; return true;
-        case '!': *key = KEY_1; *needs_shift = true; return true;
-        case '@': *key = KEY_2; *needs_shift = true; return true;
-        case '#': *key = KEY_3; *needs_shift = true; return true;
-        case '$': *key = KEY_4; *needs_shift = true; return true;
-        case '%': *key = KEY_5; *needs_shift = true; return true;
-        case '^': *key = KEY_6; *needs_shift = true; return true;
-        case '&': *key = KEY_7; *needs_shift = true; return true;
-        case '*': *key = KEY_8; *needs_shift = true; return true;
-        case '(': *key = KEY_9; *needs_shift = true; return true;
-        case ')': *key = KEY_0; *needs_shift = true; return true;
-        default: return false;
-    }
-}
-
-static void emit_keycode(int key, int pressed) {
-    emit_event(g_keyboard_fd, EV_KEY, key, pressed);
-    emit_syn(g_keyboard_fd);
-}
-
-static bool send_unicode_key(const winrun_keyboard_input *ki) {
-    int key = KEY_RESERVED;
-    bool needs_shift = false;
-    if (!unicode_to_linux_key(ki->wScan, &key, &needs_shift)) return false;
-    if (init_keyboard() != 0) return false;
-
-    int pressed = (ki->dwFlags & WINRUN_KEYEVENTF_KEYUP) ? 0 : 1;
-    if (pressed) {
-        if (needs_shift) emit_keycode(KEY_LEFTSHIFT, 1);
-        emit_keycode(key, 1);
-    } else {
-        emit_keycode(key, 0);
-        if (needs_shift) emit_keycode(KEY_LEFTSHIFT, 0);
-    }
-    return true;
-}
-
 static bool send_key(const winrun_keyboard_input *ki) {
-    if (ki->dwFlags & WINRUN_KEYEVENTF_UNICODE) {
-        return send_unicode_key(ki);
-    }
-
     unsigned vk = ki->wVk;
     int key = (ki->dwFlags & WINRUN_KEYEVENTF_SCANCODE) ? scancode_to_linux_key(ki->wScan) : vk_to_linux_key(vk);
     if (key <= KEY_RESERVED) return false;
     int pressed = (ki->dwFlags & WINRUN_KEYEVENTF_KEYUP) ? 0 : 1;
     if (init_keyboard() != 0) return false;
-    emit_keycode(key, pressed);
+    emit_event(g_keyboard_fd, EV_KEY, key, pressed);
+    emit_syn(g_keyboard_fd);
     if (vk <= 255) g_keyboard_state[vk] = pressed ? 0x80 : 0x00;
     return true;
 }
